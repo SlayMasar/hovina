@@ -47,7 +47,7 @@ if [ -f scripts/crawl-bot.mjs ]; then
   if [ "$crawl" = "1" ]; then
     rm -rf .ci-d1 wrangler.log
     if CI=true npx wrangler d1 migrations apply mejesi --local --persist-to .ci-d1 >/dev/null 2>&1; then
-      npx wrangler dev --port 8795 --persist-to .ci-d1 --var WHATSAPP_DRY_RUN:1 --var BASE_URL:http://localhost:8795 --var BOT_NUMBER:263700000000 > wrangler.log 2>&1 &
+      npx wrangler dev --local --port 8795 --persist-to .ci-d1 --var WHATSAPP_DRY_RUN:1 --var BASE_URL:http://localhost:8795 --var BOT_NUMBER:263700000000 > wrangler.log 2>&1 &
       pid=$!
       for _ in $(seq 1 90); do curl -s -o /dev/null http://localhost:8795/ && break; sleep 2; done
       run bot-crawl node scripts/crawl-bot.mjs wrangler.log 263700000001 300
