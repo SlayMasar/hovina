@@ -169,7 +169,7 @@ export default function Home() {
                 <h3>Mepi Building Construction</h3>
                 <p>They climb the towers and pull the fibre that keeps Botswana online. Since 2007, if your phone has signal in Gaborone, there’s a fair chance Mepi’s crew bolted it up there.</p>
               <ul className="b-feats"><li>Enquiry system</li><li>Branded email alerts</li><li>Project portfolio</li><li>Live 3D network globe</li><li>Custom domain</li><li>Mobile-first design</li></ul>
-                <p style={{ marginTop: '22px' }}><a className="b-pill mepi" href="https://mepi.slaymasar.workers.dev" target="_blank" rel="noopener">Visit the site <span aria-hidden="true">↗</span></a></p>
+                <p style={{ marginTop: '22px' }}><a className="b-pill mepi" href="https://www.mepi.co.bw" target="_blank" rel="noopener">Visit the site <span aria-hidden="true">↗</span></a></p>
               </div>
               <div className="b-shots"><img src="/work/mepi-devices.webp" alt="Mepi web portal on a laptop and a phone" width="1400" height="788" loading="lazy" /></div>
             </article>
