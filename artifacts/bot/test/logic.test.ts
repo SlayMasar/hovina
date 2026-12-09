@@ -37,7 +37,11 @@ eq('"I need a chatbot" → bots', decide(fresh(), text('I need a chatbot for my 
 eq('"a system for my school" → apps', decide(fresh(), text('can you build a system for my school'), T0).why, 'info: app');
 eq('"site" inside another word does not count', decide(fresh(), text('I want to visit'), T0).why === 'info: website', false);
 d = decide(fresh(), text('how much for a website'), T0);
-eq('a keyword answer is plain text (no buttons), tags a lead and alerts', [d.replies[0].type, d.patch.lead, d.alert], ['text', 1, 'new lead']);
+eq('website answer: the 3 packages as buttons, tags a lead and alerts', [d.replies[0].type, d.replies[0].type === 'buttons' && d.replies[0].buttons.length, d.patch.lead, d.alert], ['buttons', 3, 1, 'new lead']);
+d = decide(apply(fresh(), d.patch), { kind: 'button', text: 'Business site $120', buttonId: 'start_web_business' }, T0 + 60_000);
+eq('tapping a package: asks about their business, lead handed over', [d.why, d.patch.interest, d.replies[0].type === 'text' && d.replies[0].body.includes('a Business Website')], ['new lead', 'website', true]);
+eq('"Talk to a person" button hands over', decide(fresh(), { kind: 'button', text: '🙋 Talk to a person', buttonId: 'human' }, T0).patch.mode, 'human');
+eq('the first note on "Hi" has no buttons (no main menu)', decide(fresh(), text('Hi'), T0).replies[0].type, 'text');
 
 // Asking for a person
 d = decide(fresh(), text('Can I talk to a person please'), T0);
