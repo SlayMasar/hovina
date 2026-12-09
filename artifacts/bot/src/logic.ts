@@ -1,6 +1,7 @@
 // The Hovina bot's brain: given one incoming message and what we know about the chat, decide what (if anything) to send.
 // Pure (no database, no network) so it is easy to test. Rules that keep it from being annoying:
-//  - No menus. The bot only answers questions about what Hovina makes (websites, prices, bots, apps, videos, contact).
+//  - No main menu. The bot answers questions about what Hovina makes (websites, prices, bots, apps, videos, contact),
+//    with buttons for the next step where they help (pick a package, get a quote, talk to a person).
 //  - Anything else gets at most ONE short "thanks, someone will reply" note every 12 hours, and goes to the team's inbox.
 //  - Once someone from the team replies in a chat, the bot says nothing there until 24 hours after the team's last message.
 //  - Thanks / ok / 👍 / stickers never get a reply.
@@ -111,20 +112,33 @@ function greetingNote(c: Contact, now: number): string {
     `Tell us what you need and someone from the team will reply right here${businessOpen(now) ? ' shortly' : ' first thing in the morning'} 🙌`;
 }
 
-/** Answers for the things we make. Returns null when the message is not about any of them. */
-function keywordAnswer(t: string): { body: string; interest: string } | null {
+type Btn = { id: string; title: string };
+const TALK: Btn = { id: 'human', title: '🙋 Talk to a person' };
+
+/** Answers for the things we make, with buttons for the obvious next step. Returns null when the message is not about any of them. */
+function keywordAnswer(t: string): { body: string; interest: string; buttons?: Btn[] } | null {
   const interest = interestOf(t);
   const pricey = has(t, ['price', 'prices', 'pricing', 'cost', 'costs', 'how much', 'marii', 'quote', 'charge', 'rates', 'fee', 'fees', 'packages', 'package']);
-  const more = '\n\nTell us about your business and what you need, and someone from the team will take it from there 🙌';
-  if (interest === 'bot') return { body: BOTS + more, interest };
-  if (interest === 'app') return { body: APPS + more, interest };
-  if (interest === 'video') return { body: '🎬 *Videos*\n\nAnimated explainers and adverts for your business, with your name, products and contacts on them.' + more, interest };
-  if (interest === 'website' || pricey) return { body: PRICES + more, interest: 'website' };
+  if (interest === 'bot') return { body: BOTS, interest, buttons: [{ id: 'start_bot', title: '✍️ Get a quote' }, TALK] };
+  if (interest === 'app') return { body: APPS, interest, buttons: [{ id: 'start_app', title: '✍️ Tell us your idea' }, TALK] };
+  if (interest === 'video') return { body: '🎬 *Videos*\n\nAnimated explainers and adverts for your business, with your name, products and contacts on them.', interest, buttons: [{ id: 'start_video', title: '✍️ Get a quote' }, TALK] };
+  if (interest === 'website' || pricey) {
+    return { body: PRICES, interest: 'website', buttons: [{ id: 'start_web_landing', title: 'Landing Page $60' }, { id: 'start_web_business', title: 'Business site $120' }, { id: 'start_web_shop', title: 'E-commerce $350' }] };
+  }
   if (has(t, ['where are you', 'location', 'address', 'located', 'office', 'hours', 'opening', 'contact', 'email'])) {
     return { body: '📍 We work online, across Zimbabwe and beyond.\n\n🌐 hovina.co.zw\n📧 dev@hovina.co.zw\n🕗 Mon to Sat, 8am to 6pm', interest: '' };
   }
   return null;
 }
+
+const START: Record<string, { interest: string; ask: string }> = {
+  start_web_landing: { interest: 'website', ask: 'a Landing Page' },
+  start_web_business: { interest: 'website', ask: 'a Business Website' },
+  start_web_shop: { interest: 'website', ask: 'an E-commerce Website' },
+  start_bot: { interest: 'bot', ask: 'a WhatsApp bot' },
+  start_app: { interest: 'app', ask: 'a web app or system' },
+  start_video: { interest: 'video', ask: 'a video' },
+};
 
 export function decide(c: Contact, m: Incoming, now: number): Decision {
   const t = norm(m.text || '');
@@ -156,19 +170,30 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   // 5. Asked for a person.
   if (has(t, HUMAN)) return handover(c, now, HUMAN_HOURS, 'asked for a person', { type: 'text', body: ackText(now) });
 
-  // 6. About something we make: answer it (also while a chat waits for the team, as long as nobody has replied yet).
+  // 6. Tapped a button from one of our answers.
+  if (m.buttonId === 'human') return handover(c, now, HUMAN_HOURS, 'asked for a person', { type: 'text', body: ackText(now) });
+  const st = m.buttonId ? START[m.buttonId] : undefined;
+  if (st) {
+    return handover(c, now, LEAD_HOURS, 'new lead', {
+      type: 'text',
+      body: `Great choice! Tell us a little about your business and what you'd like ${st.ask} to do. Someone from the team will reply right here${businessOpen(now) ? ' shortly' : ' first thing in the morning'} 🙌`,
+    }, { lead: 1, interest: st.interest, source: c.source ?? `chat: ${st.ask.replace(/^an? /, '')}` });
+  }
+
+  // 7. About something we make: answer it (also while a chat waits for the team, as long as nobody has replied yet).
   const k = keywordAnswer(t);
   if (k) {
     const newLead = !!k.interest && !c.lead;
+    const more = k.buttons ? '' : '\n\nTell us about your business and what you need, and someone from the team will take it from there 🙌';
     return {
-      replies: [{ type: 'text', body: k.body }],
+      replies: [k.buttons ? { type: 'buttons', body: k.body, buttons: k.buttons } : { type: 'text', body: k.body + more }],
       patch: { ...(k.interest ? { lead: 1, interest: c.interest ?? k.interest, source: c.source ?? 'chat' } : {}), welcomed_at: now, ...(inHumanMode(c, now) ? {} : { mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1 }) },
       alert: newLead ? 'new lead' : 'waiting',
       why: `info: ${k.interest || 'contact'}`,
     };
   }
 
-  // 7. Anything else (hi, a question, a story): one short note at most every 12 hours, then a person takes it.
+  // 8. Anything else (hi, a question, a story): one short note at most every 12 hours, then a person takes it.
   if (inHumanMode(c, now)) return { replies: [], patch: {}, alert: 'waiting', why: 'quiet: waiting for team' };
   return handover(c, now, HUMAN_HOURS, 'new message', null);
 }
