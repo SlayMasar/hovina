@@ -155,19 +155,22 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
   if (Object.keys(decision.patch).length) await patchContact(env, phone, decision.patch as Record<string, unknown>);
   for (const reply of decision.replies) {
     const r = await sendReply(env, phone, reply);
-    await logMessage(env, phone, 'out', 'bot', reply.type === 'text' ? 'text' : 'buttons', reply.type === 'text' ? reply.body : `${reply.body}\n[${reply.buttons.map((b) => b.title).join(' | ')}]`, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
+    const shown = reply.type === 'text' ? reply.body : `${reply.body}\n[${(reply.type === 'list' ? reply.rows : reply.buttons).map((b) => b.title).join(' | ')}]`;
+    await logMessage(env, phone, 'out', 'bot', reply.type === 'text' ? 'text' : 'buttons', shown, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
   }
-  if (decision.alert) await alertTeam(env, req, phone, c, decision.alert, d);
+  if (decision.alert) await alertTeam(env, req, phone, c, decision.alert, d, decision.summary);
 }
 
 /** Tell the team on WhatsApp. New leads and handovers always; a customer waiting in a handled chat at most every 30 minutes. */
-async function alertTeam(env: Env, req: Request, phone: string, c: Contact & { alert_at?: number }, why: string, d: { kind: string; text: string }): Promise<void> {
+async function alertTeam(env: Env, req: Request, phone: string, c: Contact & { alert_at?: number }, why: string, d: { kind: string; text: string }, summary?: string): Promise<void> {
   const t = now();
   if (why === 'waiting' && t - (c.alert_at ?? 0) < 30 * 60_000) return;
   await env.DB.prepare('UPDATE contacts SET alert_at = ? WHERE phone = ?').bind(t, phone).run();
   const who = `${c.name ?? 'Someone'} (+${phone})`;
   const head = why === 'new lead' ? '🎯 New lead' : why === 'waiting' ? '💬 Waiting for a reply' : `🙋 ${why[0].toUpperCase()}${why.slice(1)}`;
-  const body = `${head}: ${who}\n“${preview(d.kind, d.text).slice(0, 200)}”\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`;
+  const body = summary
+    ? `${summary.replace(/^🤖 Bot lead(: .*)?/, `🎯 New bot lead: ${who}`)}\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`
+    : `${head}: ${who}\n“${preview(d.kind, d.text).slice(0, 200)}”\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`;
   for (const o of await alertPhones(env)) if (o !== phone) await sendText(env, o, body).catch(() => null);
 }
 

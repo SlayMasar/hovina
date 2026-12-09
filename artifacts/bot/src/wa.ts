@@ -26,6 +26,21 @@ export function sendReply(env: Env, to: string, reply: Reply): Promise<SendResul
   if (reply.type === 'text') {
     return post(env, { messaging_product: 'whatsapp', to, type: 'text', text: { body: reply.body, preview_url: true } });
   }
+  if (reply.type === 'list') {
+    return post(env, {
+      messaging_product: 'whatsapp',
+      to,
+      type: 'interactive',
+      interactive: {
+        type: 'list',
+        body: { text: reply.body.slice(0, 1024) },
+        action: {
+          button: reply.button.slice(0, 20),
+          sections: [{ title: 'Options', rows: reply.rows.slice(0, 10).map((r) => ({ id: r.id, title: r.title.slice(0, 24), ...(r.description ? { description: r.description.slice(0, 72) } : {}) })) }],
+        },
+      },
+    });
+  }
   return post(env, {
     messaging_product: 'whatsapp',
     to,

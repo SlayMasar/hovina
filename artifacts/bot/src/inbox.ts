@@ -63,6 +63,11 @@ main.inbox-main{padding:22px 26px}
 .menu button:hover,.menu a:hover{background:#f4efe6}
 .menu hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
 .strip{display:flex;align-items:center;gap:8px;justify-content:center;padding:7px 12px;background:#fbf1de;color:#6b4a1e;font:500 12.5px 'DM Sans';border-bottom:1px solid #f0dfbf;text-align:center}
+.brief{background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px;font-size:13.5px;display:grid;gap:5px}
+.brief b{font:700 12px 'DM Mono',monospace;letter-spacing:.6px;text-transform:uppercase;color:var(--bronze)}
+.brief div{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;line-height:1.4}
+.brief span{font:600 11px 'DM Mono',monospace;letter-spacing:.5px;text-transform:uppercase;color:var(--mute);min-width:64px}
+.brief em{font-style:normal;font-weight:600;font-size:12.5px;background:#f3e3c7;color:#7a4f22;border-radius:6px;padding:2px 8px}
 .strip button{border:0;background:none;font:700 12.5px 'DM Sans';color:var(--ink);text-decoration:underline;cursor:pointer;padding:0}
 .msgs{flex:1;overflow-y:auto;padding:16px 6% 10px;display:flex;flex-direction:column;gap:3px;background-color:#efeae2;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cg fill='none' stroke='%23e2dbcf' stroke-width='1.4'%3E%3Ccircle cx='15' cy='16' r='5'/%3E%3Cpath d='M55 10l7 7-7 7-7-7z'/%3E%3Cpath d='M10 62q7-8 14 0t14 0'/%3E%3Crect x='60' y='55' width='13' height='10' rx='2'/%3E%3C/g%3E%3C/svg%3E")}
 .day{align-self:center;font:600 11.5px 'DM Sans';letter-spacing:.3px;background:rgba(255,255,255,.92);border-radius:8px;padding:4px 10px;color:#54656f;margin:10px 0 8px;box-shadow:0 1px .5px rgba(0,0,0,.08)}
@@ -212,7 +217,7 @@ function openChat(){
 }
 var hkey='';
 function header(c){
-  var k=JSON.stringify([c.phone,c.name,c.mode,c.human_until,c.status,c.lead,c.interest,c.source]);if(k===hkey&&$('#cmenu'))return;hkey=k;
+  var k=JSON.stringify([c.phone,c.name,c.mode,c.human_until,c.status,c.lead,c.interest,c.source,c.intake_business,c.intake_wants,c.intake_step]);if(k===hkey&&$('#cmenu'))return;hkey=k;
   var you=c.mode==='human'&&c.human_until>st.now,sub=['+'+c.phone];if(c.lead)sub.push('Lead'+(c.interest&&c.interest!=='other'?' · '+c.interest:''));if(c.source)sub.push(c.source);
   $('#ch').innerHTML='<button class="icon-btn back" id="back" title="Back">'+I.back+'</button>'+av(c)+'<div class="who"><b>'+e(nameOf(c))+'</b><span>'+e(sub.join(' · '))+'</span></div>'+
    '<button class="mode'+(you?' h':'')+'" id="mode" title="'+(you?'Hand back to the bot':'Take over from the bot')+'"><i></i><span class="full">'+(you?'You’re on it':'Bot answering')+'</span><span class="short">'+(you?'You':'Bot')+'</span></button>'+
@@ -227,6 +232,8 @@ function header(c){
   var cp=$('#cmenu [data-copy]');cp.onclick=function(){navigator.clipboard.writeText(cp.getAttribute('data-copy')).then(function(){toast('Number copied');});};
   $('#strip').innerHTML=you?'<div class="strip">The bot is paused until '+e(tz(c.human_until,{weekday:'short',hour:'2-digit',minute:'2-digit'}))+' · <button id="hb">Hand back</button></div>':'';
   if(you)$('#hb').onclick=function(){setMode('bot');};
+  var wants=[];try{wants=JSON.parse(c.intake_wants||'[]');}catch(_){}
+  if(c.intake_business||wants.length||c.intake_step){$('#strip').insertAdjacentHTML('beforeend','<div class="brief"><b>🤖 Bot brief'+(c.intake_step?' · answering now…':'')+'</b>'+(c.intake_business?'<div><span>Business</span>'+e(c.intake_business)+'</div>':'')+(wants.length?'<div><span>Wants</span>'+wants.map(function(w){return '<em>'+e(w)+'</em>';}).join('')+'</div>':'')+'</div>');}
 }
 document.addEventListener('click',function(){var m=$('#cmenu');if(m)m.classList.remove('on');var q=$('#qr');if(q)q.classList.remove('on');var qb=$('.qb');if(qb)qb.classList.remove('on');});
 function setMode(m){api('chat/'+st.c+'/mode',{mode:m}).then(function(){toast({bot:'The bot is answering again',human:'You’re on it: the bot stays quiet',done:'Marked as done',open:'Reopened'}[m]);loadChat(false);loadList();}).catch(function(x){toast(x.message,true);});}
