@@ -1,7 +1,7 @@
 // Run: pnpm --filter @workspace/bot test   (or: node artifacts/bot/test/logic.test.ts)
 // The Hovina bot's rules: when it speaks, when it stays quiet, when it hands over to a person.
 declare const process: { exit(code: number): never };
-import { decide, teamReplied, HOUR, type Contact } from '../src/logic.ts';
+import { aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -75,5 +75,30 @@ eq('a photo is handed to a person', decide(fresh(), { kind: 'image', text: '' },
 const night = Date.UTC(2026, 11, 9, 20, 0); // 22:00 Harare
 d = decide(fresh(), text('hello'), night);
 eq('after hours: "first thing in the morning"', d.replies[0].type === 'text' && d.replies[0].body.includes('first thing in the morning'), true);
+
+
+// AI layer
+eq('parseAi reads the JSON', parseAi('{"intent":"smalltalk","reply":"Hi! Doing great 😊"}'), { intent: 'smalltalk', reply: 'Hi! Doing great 😊' });
+eq('parseAi finds JSON inside extra text', parseAi('Sure: {"intent":"human","reply":"Someone will reply"} ok')?.intent, 'human');
+eq('parseAi rejects an unknown intent', parseAi('{"intent":"sell","reply":"x"}'), null);
+eq('parseAi rejects junk', parseAi('hello'), null);
+eq('a real price is allowed', safeAiReply('The E-commerce Website is $350 once-off.'), true);
+eq('…also at the end of a sentence, or as $120.00', safeAiReply('It is $350. The business one is $120.00'), true);
+eq('an invented price is blocked', safeAiReply('We can do it for $20!'), false);
+eq('a link to another site is blocked', safeAiReply('See www.example.com'), false);
+eq('our own site is fine', safeAiReply('See hovina.co.zw for our work'), true);
+let fb = decide(fresh(), text('Ndeipi shamwari, makadii?'), T0);
+eq('an unmatched message asks the AI', fb.askAi, true);
+d = aiDecision(fresh(), { intent: 'smalltalk', reply: 'Ndeipi! Tiri bho, makadiiwo imi?' }, T0, fb);
+eq('AI small talk: one reply, no handover, no alert', [d.replies.length, d.patch.mode, d.alert], [1, undefined, undefined]);
+d = aiDecision(fresh(), { intent: 'website', reply: 'E-commerce website yedu i $350.' }, T0, fb);
+eq('AI website intent: reply with the package buttons, lead + handover', [d.replies[0].type, d.patch.lead, d.patch.mode, d.alert], ['buttons', 1, 'human', 'new lead']);
+d = aiDecision(fresh(), { intent: 'human', reply: 'Someone from the Hovina team will reply right here shortly.' }, T0, fb);
+eq('AI human intent: handover with the AI wording', [d.patch.mode, d.alert, d.replies.length], ['human', 'asked for a person', 1]);
+eq('AI with an invented price falls back to the rules', aiDecision(fresh(), { intent: 'smalltalk', reply: 'Only $25 today!' }, T0, fb), fb);
+eq('AI unavailable falls back to the rules', aiDecision(fresh(), null, T0, fb), fb);
+const team = apply(apply(fresh(), { mode: 'human', handover_at: T0, human_until: T0 + 24 * HOUR }), teamReplied(T0 + 60_000));
+eq('once the team replied, the AI is not asked at all', decide(team, text('Ndeipi shamwari'), T0 + 120_000).askAi, undefined);
+eq('thanks never asks the AI', decide(fresh(), text('thanks'), T0).askAi, undefined);
 
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); } else console.log('\nall passed');

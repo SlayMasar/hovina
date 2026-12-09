@@ -13,6 +13,8 @@ export interface D1Database {
 export interface Fetcher { fetch(req: Request): Promise<Response> }
 export interface ExecutionContext { waitUntil(p: Promise<unknown>): void }
 
+export interface Ai { run(model: string, input: unknown): Promise<unknown> }
+
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
@@ -23,4 +25,7 @@ export interface Env {
   VERIFY_TOKEN?: string;       // secret: webhook verify token
   APP_SECRET?: string;         // secret (optional): checks Meta's webhook signature
   WHATSAPP_DRY_RUN?: string;   // tests: log instead of sending
+  AI?: Ai;                     // Workers AI binding
+  AI_DAILY_LIMIT?: string;     // most AI replies per day (default 500)
+  AI_OFF?: string;             // '1' turns the AI off (the keyword rules still answer)
 }

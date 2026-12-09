@@ -43,6 +43,7 @@ export interface Decision {
   patch: Partial<Contact>;    // what to change on the contact
   alert?: string;             // tell the team (new lead, handover, waiting customer)
   why: string;                // short label, for the inbox and tests
+  askAi?: boolean;            // the rules had nothing specific: the AI may answer instead (see aiDecision)
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
@@ -194,8 +195,63 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   }
 
   // 8. Anything else (hi, a question, a story): one short note at most every 12 hours, then a person takes it.
-  if (inHumanMode(c, now)) return { replies: [], patch: {}, alert: 'waiting', why: 'quiet: waiting for team' };
-  return handover(c, now, HUMAN_HOURS, 'new message', null);
+  if (inHumanMode(c, now)) return { replies: [], patch: {}, alert: 'waiting', why: 'quiet: waiting for team', askAi: m.kind === 'text' };
+  return { ...handover(c, now, HUMAN_HOURS, 'new message', null), askAi: m.kind === 'text' };
+}
+
+// ---------- AI (Cloudflare Workers AI) ----------
+
+export type AiIntent = 'smalltalk' | 'website' | 'bot' | 'app' | 'video' | 'human';
+export interface AiAnswer { intent: AiIntent; reply: string }
+
+const NEXT_BUTTONS: Record<string, Btn[]> = {
+  website: [{ id: 'start_web_landing', title: 'Landing Page $60' }, { id: 'start_web_business', title: 'Business site $120' }, { id: 'start_web_shop', title: 'E-commerce $350' }],
+  bot: [{ id: 'start_bot', title: '✍️ Get a quote' }, TALK],
+  app: [{ id: 'start_app', title: '✍️ Tell us your idea' }, TALK],
+  video: [{ id: 'start_video', title: '✍️ Get a quote' }, TALK],
+};
+
+/** Parse the model's JSON answer; anything odd → null (the normal rules answer instead). */
+export function parseAi(raw: string): AiAnswer | null {
+  const m = /\{[\s\S]*\}/.exec(raw ?? '');
+  if (!m) return null;
+  try {
+    const j = JSON.parse(m[0]) as { intent?: string; reply?: string };
+    const intent = String(j.intent ?? '').toLowerCase() as AiIntent;
+    const reply = String(j.reply ?? '').trim();
+    if (!['smalltalk', 'website', 'bot', 'app', 'video', 'human'].includes(intent) || !reply) return null;
+    return { intent, reply };
+  } catch { return null; }
+}
+
+/** A reply the AI may send: short, no prices or links we don't have. */
+export function safeAiReply(reply: string): boolean {
+  if (reply.length > 700) return false;
+  const prices = reply.match(/(?:\$|usd\s?|us\$)\s?(\d[\d,.]*)/gi) ?? [];
+  if (prices.some((p) => !['60', '120', '350'].includes(p.replace(/[^\d.]/g, '').replace(/\.+$/, '').replace(/\.0+$/, '')))) return false;
+  const links = reply.match(/(https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|co\.zw|net|org|io|app)\b\S*/gi) ?? [];
+  if (links.some((l) => !/hovina\.co\.zw/i.test(l))) return false;
+  return true;
+}
+
+/** Turn the AI's answer into what we send. `fallback` is what the rules would have done. */
+export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallback: Decision): Decision {
+  if (!ai || !safeAiReply(ai.reply)) return fallback;
+  const waiting = inHumanMode(c, now);
+  if (ai.intent === 'smalltalk') {
+    return { replies: [{ type: 'text', body: ai.reply }], patch: { welcomed_at: now }, alert: waiting ? 'waiting' : undefined, why: 'ai: small talk' };
+  }
+  if (ai.intent === 'human') {
+    return { ...handover(c, now, HUMAN_HOURS, 'asked for a person', { type: 'text', body: ai.reply }), why: 'ai: to a person' };
+  }
+  const buttons = NEXT_BUTTONS[ai.intent];
+  const lead = { lead: 1, interest: c.interest ?? ai.intent, source: c.source ?? 'chat' };
+  return {
+    replies: [buttons ? { type: 'buttons', body: ai.reply, buttons } : { type: 'text', body: ai.reply }],
+    patch: { ...lead, welcomed_at: now, ...(waiting ? {} : { mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1 }) },
+    alert: c.lead ? 'waiting' : 'new lead',
+    why: `ai: ${ai.intent}`,
+  };
 }
 
 /** When someone from the team sends a message from the inbox: the bot steps back for the next 24 hours. */
