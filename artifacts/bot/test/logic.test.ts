@@ -74,7 +74,39 @@ eq('a photo is handed to a person', decide(fresh(), { kind: 'image', text: '' },
 // After hours the note says so
 const night = Date.UTC(2026, 11, 9, 20, 0); // 22:00 Harare
 d = decide(fresh(), text('hello'), night);
-eq('after hours: "first thing in the morning"', d.replies[0].type === 'text' && d.replies[0].body.includes('first thing in the morning'), true);
+eq('after hours too: "will reply right here shortly" (no "in the morning")', d.replies[0].type === 'text' && d.replies[0].body.includes('shortly') && !d.replies[0].body.includes('morning'), true);
+eq('asking for a person gets exactly the standard line', decide(fresh(), text('talk to a person'), night).replies[0], { type: 'text', body: 'Thanks! Someone from Hovina will reply right here shortly 🙌' });
+
+// "Text BOT": two questions, then the team
+c = fresh();
+d = decide(c, text('BOT'), T0);
+eq('"BOT" starts the questions: what kind of business (open, no buttons)', [d.why, d.replies[0].type, d.patch.intake_step, d.patch.source, d.alert], ['intake: business?', 'text', 'business', 'ad: Text BOT', undefined]);
+c = apply(c, d.patch);
+d = decide(c, text('I run a salon in Avondale, 3 chairs, lots of bookings on WhatsApp'), T0 + 60_000);
+eq('their answer is saved; then the list of things a bot can do', [d.why, d.replies[0].type, d.replies[0].type === 'list' && d.replies[0].rows.length, d.patch.intake_business?.startsWith('I run a salon')], ['intake: wants?', 'list', 10, true]);
+c = apply(c, d.patch);
+d = decide(c, { kind: 'button', text: 'Bookings', buttonId: 'want_bookings' }, T0 + 90_000);
+eq('picking one: "Add another / That\'s all"', [d.why, d.replies[0].type === 'buttons' && d.replies[0].buttons.map((b) => b.id)], ['intake: more?', ['want_more', 'want_done']]);
+c = apply(c, d.patch);
+d = decide(c, { kind: 'button', text: '➕ Add another', buttonId: 'want_more' }, T0 + 100_000);
+eq('add another: the list again without what they already chose', d.replies[0].type === 'list' && d.replies[0].rows.some((r) => r.title === 'Bookings'), false);
+c = apply(c, d.patch);
+d = decide(c, { kind: 'button', text: 'Take payments', buttonId: 'want_pay' }, T0 + 110_000);
+c = apply(c, d.patch);
+d = decide(c, { kind: 'button', text: "✅ That's all", buttonId: 'want_done' }, T0 + 120_000);
+eq('that\'s all: the standard thank-you, handed over, lead alert with a summary', [d.replies[0].type === 'text' && d.replies[0].body, d.patch.mode, d.alert, d.summary?.includes('Bookings, Take payments'), d.summary?.includes('salon')], ['Thanks! Someone from Hovina will reply right here shortly 🙌', 'human', 'new lead', true, true]);
+c = apply(c, d.patch);
+eq('after that the bot is quiet', decide(apply(c, teamReplied(T0 + 200_000)), text('hello?'), T0 + 300_000).replies.length, 0);
+eq('texting BOT again later does not restart the questions', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 3 * 24 * HOUR).why === 'intake: business?', false);
+// typing instead of picking
+let c2 = apply(fresh(), decide(fresh(), text('Bot'), T0).patch);
+c2 = apply(c2, decide(c2, text('Hardware shop in Mbare'), T0 + 1000).patch);
+d = decide(c2, text('I want it to send quotes and take orders'), T0 + 2000);
+eq('typing what it should do finishes with their words', [d.why, d.summary?.includes('send quotes and take orders')], ['intake done', true]);
+eq('"Something else" asks them to type it', decide(c2, { kind: 'button', text: 'Something else', buttonId: 'want_other' }, T0 + 2000).patch.intake_step, 'wants_text');
+eq('"thanks" during the questions gets nothing', decide(c2, text('thanks'), T0 + 2000).replies.length, 0);
+eq('the WhatsApp-bot ad link also starts the questions', decide(fresh(), text("Hi Hovina, I'd like a WhatsApp bot"), T0).why, 'intake: business?');
+eq('"Get a quote" on the bot answer starts the questions', decide(fresh(), { kind: 'button', text: '✍️ Get a quote', buttonId: 'start_bot' }, T0).why, 'intake: business?');
 
 
 // AI layer

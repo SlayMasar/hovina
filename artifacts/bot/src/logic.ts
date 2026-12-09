@@ -25,6 +25,10 @@ export interface Contact {
   interest?: string | null;
   source?: string | null;
   created_at: number;
+  intake_step?: string | null;
+  intake_at?: number;
+  intake_business?: string | null;
+  intake_wants?: string | null;
 }
 
 export interface Incoming {
@@ -36,7 +40,8 @@ export interface Incoming {
 
 export type Reply =
   | { type: 'text'; body: string }
-  | { type: 'buttons'; body: string; buttons: { id: string; title: string }[] };
+  | { type: 'buttons'; body: string; buttons: { id: string; title: string }[] }
+  | { type: 'list'; body: string; button: string; rows: { id: string; title: string; description?: string }[] };
 
 export interface Decision {
   replies: Reply[];
@@ -44,6 +49,7 @@ export interface Decision {
   alert?: string;             // tell the team (new lead, handover, waiting customer)
   why: string;                // short label, for the inbox and tests
   askAi?: boolean;            // the rules had nothing specific: the AI may answer instead (see aiDecision)
+  summary?: string;           // a ready lead summary for the team's alert
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
@@ -74,10 +80,9 @@ export function businessOpen(now: number): boolean {
   return day !== 0 && h >= 8 && h < 18;
 }
 
-export function ackText(now: number): string {
-  return businessOpen(now)
-    ? "Thanks! Someone from the Hovina team will reply right here shortly 🙌"
-    : "Thanks! We're offline right now, so someone from the team will reply right here first thing in the morning 🙌";
+export const ACK = 'Thanks! Someone from Hovina will reply right here shortly 🙌';
+export function ackText(_now?: number): string {
+  return ACK;
 }
 
 export function interestOf(t: string): string | undefined {
@@ -110,7 +115,7 @@ function handover(c: Contact, now: number, hours: number, why: string, note: Rep
 
 function greetingNote(c: Contact, now: number): string {
   return `Hi${first(c)} 👋 Thanks for messaging *Hovina*. We build websites, WhatsApp bots, apps and systems for businesses of every size.\n\n` +
-    `Tell us what you need and someone from the team will reply right here${businessOpen(now) ? ' shortly' : ' first thing in the morning'} 🙌`;
+    'Tell us what you need and someone from the team will reply right here shortly 🙌';
 }
 
 type Btn = { id: string; title: string };
@@ -141,12 +146,108 @@ const START: Record<string, { interest: string; ask: string }> = {
   start_video: { interest: 'video', ask: 'a video' },
 };
 
+// ---------- "Text BOT": two questions, then the team ----------
+
+/** Everything a bot can do (a WhatsApp list: at most 10 rows, titles up to 24 characters). */
+export const BOT_JOBS: { id: string; title: string; description: string }[] = [
+  { id: 'want_faq', title: 'Answer questions', description: 'Prices, hours, location and FAQs, any time' },
+  { id: 'want_orders', title: 'Take orders', description: 'Menu or catalogue, cart, delivery or collection' },
+  { id: 'want_pay', title: 'Take payments', description: 'EcoCash, card or cash, with receipts' },
+  { id: 'want_bookings', title: 'Bookings', description: 'Appointments, time slots and reminders' },
+  { id: 'want_updates', title: 'Updates & promos', description: 'Order ready, reminders, broadcasts to customers' },
+  { id: 'want_leads', title: 'Collect enquiries', description: 'Names, numbers and what each person needs' },
+  { id: 'want_support', title: 'Customer support', description: 'Tracking, complaints, hand over to staff' },
+  { id: 'want_quotes', title: 'Quotes & invoices', description: 'Send prices, quotes and invoices on WhatsApp' },
+  { id: 'want_forms', title: 'Forms & sign-ups', description: 'Registrations, applications, surveys' },
+  { id: 'want_other', title: 'Something else', description: 'Type what you have in mind' },
+];
+const BOT_TRIGGER = /^(bot|bots|whatsapp bot|i want a bot|a bot|chatbot)[.!]*$/;
+const INTAKE_HOURS = 24;
+
+const wantsOf = (c: Contact): string[] => { try { return JSON.parse(c.intake_wants || '[]'); } catch { return []; } };
+
+function jobsList(c: Contact, first: boolean): Reply {
+  const chosen = wantsOf(c);
+  const rows = BOT_JOBS.filter((j) => !chosen.includes(j.title));
+  return {
+    type: 'list',
+    body: first ? 'Great, thanks! What should the bot do for you? Pick from the list.' : 'What else should it do?',
+    button: 'Choose',
+    rows,
+  };
+}
+
+export function intakeSummary(c: Contact): string {
+  const wants = wantsOf(c);
+  return `🤖 Bot lead${c.name ? ': ' + c.name : ''}\n🏪 ${c.intake_business || 'Business not given'}\n✅ Wants: ${wants.length ? wants.join(', ') : 'not chosen yet'}${c.source ? '\n📣 From: ' + c.source : ''}`;
+}
+
+function finishIntake(c: Contact, now: number, extra: Partial<Contact> = {}): Decision {
+  const done = { ...c, ...extra };
+  return {
+    replies: [{ type: 'text', body: ACK }],
+    patch: { ...extra, intake_step: null, mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now },
+    alert: 'new lead',
+    summary: intakeSummary(done),
+    why: 'intake done',
+  };
+}
+
+function startIntake(c: Contact, now: number, source: string): Decision {
+  return {
+    replies: [{ type: 'text', body: `Hi${first(c)} 👋 Let's build your WhatsApp bot.\n\nWhat kind of business is it? Tell us a little about it.` }],
+    patch: { mode: 'bot', human_until: 0, intake_step: 'business', intake_at: now, intake_business: null, intake_wants: '[]', lead: 1, interest: 'bot', source: c.source ?? source },
+    why: 'intake: business?',
+  };
+}
+
+/** While the two questions are running. Null = not in the questions (the normal rules apply). */
+function intake(c: Contact, m: Incoming, t: string, now: number): Decision | null {
+  if (!c.intake_step || now - (c.intake_at ?? 0) > INTAKE_HOURS * HOUR) return null;
+  if (m.kind === 'sticker' || m.kind === 'reaction' || (m.kind === 'text' && PLEASANTRIES.test(t))) return { replies: [], patch: {}, why: 'intake: pleasantry' };
+  if (has(t, HUMAN) || m.buttonId === 'human') return finishIntake(c, now);
+  if (c.intake_step === 'business') {
+    if (m.kind !== 'text') return finishIntake(c, now);                       // a photo or voice note: let a person look
+    const business = (m.text || '').trim().slice(0, 500);
+    return { replies: [jobsList(c, true)], patch: { intake_step: 'wants', intake_business: business, intake_at: now }, why: 'intake: wants?' };
+  }
+  if (c.intake_step === 'wants' || c.intake_step === 'wants_text') {
+    const wants = wantsOf(c);
+    const job = BOT_JOBS.find((j) => j.id === m.buttonId);
+    if (job && job.id === 'want_other') return { replies: [{ type: 'text', body: 'Sure! Type what you would like the bot to do.' }], patch: { intake_step: 'wants_text', intake_at: now }, why: 'intake: other?' };
+    if (job) {
+      const next = [...new Set([...wants, job.title])];
+      const left = BOT_JOBS.filter((j) => j.id !== 'want_other' && !next.includes(j.title)).length;
+      if (!left) return finishIntake(c, now, { intake_wants: JSON.stringify(next) });
+      return {
+        replies: [{ type: 'buttons', body: `✅ ${next.join(', ')}\n\nAnything else?`, buttons: [{ id: 'want_more', title: '➕ Add another' }, { id: 'want_done', title: "✅ That's all" }] }],
+        patch: { intake_wants: JSON.stringify(next), intake_at: now },
+        why: 'intake: more?',
+      };
+    }
+    if (m.buttonId === 'want_more') return { replies: [jobsList(c, false)], patch: { intake_at: now }, why: 'intake: wants?' };
+    if (m.buttonId === 'want_done') return finishIntake(c, now);
+    if (m.kind === 'text' && t) return finishIntake(c, now, { intake_wants: JSON.stringify([...wants, (m.text || '').trim().slice(0, 300)]) });
+    return finishIntake(c, now);
+  }
+  return null;
+}
+
 export function decide(c: Contact, m: Incoming, now: number): Decision {
   const t = norm(m.text || '');
   const teamOnIt = inHumanMode(c, now) && c.last_human_at >= c.handover_at && c.last_human_at > 0;
 
   // 1. Someone from the team has replied in this chat: the bot says nothing at all.
   if (teamOnIt) return { replies: [], patch: {}, alert: 'waiting', why: 'quiet: team handling' };
+
+  // "Text BOT" (the bots ad), the WhatsApp-bot ad link, or "Get a quote" on a bot answer: two questions first.
+  const running = intake(c, m, t, now);
+  if (running) return running;
+  const botLead = BOT_TRIGGER.test(t) || /^hi hovina,? i'?d like (a )?whatsapp bot/.test(t) || m.buttonId === 'start_bot' || (m.referral && interestOf(`${m.referral.headline ?? ''} ${t}`) === 'bot');
+  if (botLead && !(c.intake_wants && c.intake_wants !== '[]' && c.lead)) {
+    const source = m.referral ? `ad: ${m.referral.headline || 'Facebook/Instagram'}` : BOT_TRIGGER.test(t) ? 'ad: Text BOT' : m.buttonId === 'start_bot' ? 'chat: bot' : 'link: bot';
+    return startIntake(c, now, source);
+  }
 
   // 2. Came from a Click-to-WhatsApp ad, or one of our ad links ("Hi Hovina, I'd like a website").
   const lead = LEAD_PHRASE.exec(t);
@@ -156,8 +257,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
     const what = { website: 'a website', bot: 'a WhatsApp bot', app: 'a web app or system', video: 'a video', other: 'your project' }[interest] ?? 'your project';
     const body =
       `Hi${first(c)}, thanks for reaching Hovina! 👋\n\n` +
-      `Tell us a little about your business and what you'd like ${what} to do, and someone from the team will reply right here` +
-      (businessOpen(now) ? ' shortly.' : ' first thing in the morning.');
+      `Tell us a little about your business and what you'd like ${what} to do, and someone from the team will reply right here shortly 🙌`;
     return handover(c, now, LEAD_HOURS, 'new lead', { type: 'text', body }, { lead: 1, interest, source });
   }
 
@@ -177,7 +277,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   if (st) {
     return handover(c, now, LEAD_HOURS, 'new lead', {
       type: 'text',
-      body: `Great choice! Tell us a little about your business and what you'd like ${st.ask} to do. Someone from the team will reply right here${businessOpen(now) ? ' shortly' : ' first thing in the morning'} 🙌`,
+      body: `Great choice! Tell us a little about your business and what you'd like ${st.ask} to do. Someone from the team will reply right here shortly 🙌`,
     }, { lead: 1, interest: st.interest, source: c.source ?? `chat: ${st.ask.replace(/^an? /, '')}` });
   }
 
