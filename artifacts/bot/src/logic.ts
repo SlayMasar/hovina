@@ -255,7 +255,9 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   const running = intake(c, m, t, now);
   if (running) return running;
   const botLead = BOT_TRIGGER.test(t) || /^hi hovina,? i'?d like (a )?whatsapp bot/.test(t) || m.buttonId === 'start_bot' || (m.referral && interestOf(`${m.referral.headline ?? ''} ${t}`) === 'bot');
-  if (botLead && !(c.intake_wants && c.intake_wants !== '[]' && c.lead)) {
+  // Asked already this week? A typed "BOT" then goes to the normal answers; tapping "Get a quote" always starts the questions.
+  const askedRecently = !!(c.intake_wants && c.intake_wants !== '[]' && now - (c.intake_at ?? 0) < 7 * 24 * HOUR);
+  if (botLead && (m.buttonId === 'start_bot' || !askedRecently)) {
     const source = m.referral ? `ad: ${m.referral.headline || 'Facebook/Instagram'}` : BOT_TRIGGER.test(t) ? 'ad: Text BOT' : m.buttonId === 'start_bot' ? 'chat: bot' : 'link: bot';
     return startIntake(c, now, source);
   }
