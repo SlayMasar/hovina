@@ -90,8 +90,11 @@ label.f small{display:block;color:var(--mute);font-size:13px;margin-top:5px}
   .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:39;display:none}
   .scrim.on{display:block}
   .mtop{display:flex;position:sticky;top:0;z-index:30;background:var(--ink);color:var(--paper);align-items:center;gap:12px;padding:12px 16px}
-  .mtop button{background:none;border:0;color:var(--paper);font-size:24px;line-height:1;cursor:pointer;position:relative}
-  .mtop .dot{position:absolute;top:-2px;right:-6px;width:10px;height:10px;border-radius:50%;background:var(--green);display:none}
+  .mtop{padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top))}
+  .mtop button{width:40px;height:40px;border-radius:12px;background:rgba(243,240,232,.08);border:0;color:var(--paper);cursor:pointer;position:relative;display:grid;place-items:center;flex:none}
+  .mtop button svg{width:22px;height:22px}
+  .mtop .dot{position:absolute;top:7px;right:7px;width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2px var(--ink);display:none}
+  .mtop .logo{font-size:22px}
   main{padding:20px 16px 50px}
   .ph h1{font-size:28px}
   .stats{grid-template-columns:1fr 1fr}
@@ -130,7 +133,7 @@ const NAV: { group: string; items: { href: string; label: string; icon: keyof ty
   ] },
 ];
 
-export function page(opts: { user: AdminUser; title: string; active: string; body: string; intro?: string; actions?: string; extraCss?: string; script?: string; bare?: boolean }): string {
+export function page(opts: { user: AdminUser; title: string; active: string; body: string; intro?: string; actions?: string; extraCss?: string; script?: string; bare?: boolean; mainClass?: string }): string {
   const u = opts.user;
   const nav = NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || can(u, i.perm)) }))
     .filter((g) => g.items.length)
@@ -138,7 +141,7 @@ export function page(opts: { user: AdminUser; title: string; active: string; bod
     .join('');
   const initial = (u.name || u.email).trim()[0]?.toUpperCase() ?? '?';
   return `${head(opts.title, opts.extraCss)}<body>
-<div class="mtop"><button type="button" id="menu" aria-label="Menu">☰<span class="dot" id="mdot"></span></button><a class="logo" href="/Ctrl" style="color:var(--paper)">Hovina<i></i></a></div>
+<div class="mtop"><button type="button" id="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span class="dot" id="mdot"></span></button><a class="logo" href="/Ctrl" style="color:var(--paper)">Hovina<i></i></a></div>
 <div class="scrim" id="scrim"></div>
 <div class="shell">
 <aside class="side" id="side">
@@ -146,7 +149,7 @@ export function page(opts: { user: AdminUser; title: string; active: string; bod
   <nav class="nav">${nav}</nav>
   <div class="me"><div class="av">${esc(initial)}</div><div class="who"><b>${esc(u.name)}</b><span>${u.role === 'owner' ? 'Owner' : 'Team'}</span></div><a href="/Ctrl/logout">Log out</a></div>
 </aside>
-<main>${opts.bare ? opts.body : `<div class="ph"><div><h1>${esc(opts.title)}</h1>${opts.intro ? `<p>${opts.intro}</p>` : ''}</div>${opts.actions ?? ''}</div>${opts.body}`}</main>
+<main${opts.mainClass ? ` class="${opts.mainClass}"` : ''}>${opts.bare ? opts.body : `<div class="ph"><div><h1>${esc(opts.title)}</h1>${opts.intro ? `<p>${opts.intro}</p>` : ''}</div>${opts.actions ?? ''}</div>${opts.body}`}</main>
 </div>
 <div id="toast"></div>
 <div class="modal" id="confirm"><div class="box"><p id="confirm-q"></p><div class="acts"><button class="btn ghost" type="button" id="confirm-no">Cancel</button><button class="btn" type="button" id="confirm-yes">Yes</button></div></div></div>

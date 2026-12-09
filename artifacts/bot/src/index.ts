@@ -1,6 +1,7 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
-import { decide, teamReplied, type Contact, type Incoming } from './logic.ts';
+import { aiDecision, decide, teamReplied, type Contact, type Incoming } from './logic.ts';
+import { askAi } from './ai.ts';
 import { fetchMedia, markRead, sendReply, sendText, validSignature } from './wa.ts';
 import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
 import { inboxPage } from './inbox.ts';
@@ -56,7 +57,7 @@ async function webhook(req: Request, env: Env, ctx: ExecutionContext): Promise<R
       const v = change.value ?? {};
       if (v.metadata?.phone_number_id && String(v.metadata.phone_number_id) !== String(env.PHONE_NUMBER_ID)) continue;
       const names: Record<string, string> = {};
-      for (const ct of v.contacts ?? []) names[ct.wa_id] = ct.profile?.name;
+      for (const ct of v.contacts ?? []) names[ct.wa_id] = cleanName(ct.profile?.name) ?? '';
       for (const m of (v.messages ?? []) as WaMessage[]) work.push(onMessage(env, req, m, names[m.from]));
       for (const s of v.statuses ?? []) {
         work.push(env.DB.prepare('UPDATE messages SET status = ? WHERE wa_id = ?').bind(s.status === 'failed' ? `failed: ${s.errors?.[0]?.title ?? ''}` : s.status, s.id).run());
@@ -108,6 +109,12 @@ async function logMessage(env: Env, phone: string, dir: 'in' | 'out', by: string
   ]);
 }
 
+/** WhatsApp names can be invisible filler characters (e.g. ㅤ) or decoration: keep a name only if it has real letters or digits. */
+export function cleanName(raw?: string | null): string | null {
+  const n = String(raw ?? '').replace(/[\u3164\u115F\u1160\u2800\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\u00AD]/g, '').replace(/\s+/g, ' ').trim();
+  return /[\p{L}\p{N}]/u.test(n) ? n.slice(0, 60) : null;
+}
+
 const preview = (kind: string, body: string) => (kind === 'text' || kind === 'button' || kind === 'buttons' ? body : `[${kind}]${body ? ' ' + body : ''}`).slice(0, 160);
 
 async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): Promise<void> {
@@ -133,15 +140,17 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
     }
   }
 
-  await env.DB.prepare('INSERT OR IGNORE INTO contacts (phone, name, created_at) VALUES (?, ?, ?)').bind(phone, name ?? null, t).run();
-  if (name) await env.DB.prepare('UPDATE contacts SET name = ? WHERE phone = ?').bind(name, phone).run();
+  await env.DB.prepare('INSERT OR IGNORE INTO contacts (phone, name, created_at) VALUES (?, ?, ?)').bind(phone, name || null, t).run();
+  await env.DB.prepare('UPDATE contacts SET name = ? WHERE phone = ?').bind(name || null, phone).run();
   const d = describe(m);
   await logMessage(env, phone, 'in', 'customer', d.kind, d.text, { media: d.media, wa_id: m.id });
   await markRead(env, m.id);
 
   const c = (await getContact(env, phone))!;
   const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null };
-  const decision = decide(c, incoming, t);
+  let decision = decide(c, incoming, t);
+  // Nothing specific in the rules: let the AI understand it (small talk, Shona, other wording), within the caps.
+  if (decision.askAi) decision = aiDecision(c, await askAi(env, phone, d.text, c.name), t, decision);
   if (Object.keys(decision.patch).length) await patchContact(env, phone, decision.patch as Record<string, unknown>);
   for (const reply of decision.replies) {
     const r = await sendReply(env, phone, reply);
