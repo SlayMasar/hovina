@@ -102,6 +102,8 @@ eq('that\'s all: the standard thank-you, handed over, lead alert with a summary'
 c = apply(c, d.patch);
 eq('after that the bot is quiet', decide(apply(c, teamReplied(T0 + 200_000)), text('hello?'), T0 + 300_000).replies.length, 0);
 eq('texting BOT again later does not restart the questions', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 3 * 24 * HOUR).why === 'intake: business?', false);
+eq('…but tapping "Get a quote" always starts them again', decide(apply(c, { mode: 'bot', human_until: 0 }), { kind: 'button', text: '✍️ Get a quote', buttonId: 'start_bot' }, T0 + 3 * 24 * HOUR).why, 'intake: business?');
+eq('…and texting BOT a week later starts them again', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 8 * 24 * HOUR).why, 'intake: business?');
 // typing instead of picking
 let c2 = apply(fresh(), decide(fresh(), text('Bot'), T0).patch);
 c2 = apply(c2, decide(c2, text('Hardware shop in Mbare'), T0 + 1000).patch);
