@@ -7,7 +7,8 @@
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
-    "ship-check": "bash scripts/ship-check.sh"
+    "ship-check": "bash scripts/ship-check.sh",
+    "test:bot": "node artifacts/bot/test/logic.test.ts"
   },
   "private": true,
   "devDependencies": {
