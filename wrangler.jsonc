@@ -1,11 +1,26 @@
 {
   "name": "hovina",
+  // The Worker answers the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl); everything else is the website.
+  "main": "artifacts/bot/src/index.ts",
   "compatibility_date": "2026-09-18",
   "assets": {
     "directory": "artifacts/suneldah/dist/public",
+    "binding": "ASSETS",
     // The site is a single-page app: /privacy, /terms and /data-deletion are
     // routes in the app, not files, so unknown paths load index.html and the
     // app shows the page. Real files (like /proposals/zp-calculator/) still win.
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/webhook", "/Ctrl", "/Ctrl/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "hovina", "database_id": "9d94ad3f-c7d9-416c-b2d9-6df3b70bf982", "migrations_dir": "artifacts/bot/migrations" }
+  ],
+  "vars": {
+    // Hovina's WhatsApp number at Meta (+263 78 757 6767).
+    "PHONE_NUMBER_ID": "1069338986261232",
+    "BOT_NUMBER": "263787576767",
+    // Who may open the inbox (they send "login" to the bot) and who gets lead alerts.
+    "OWNER_PHONES": "263787975757"
   }
+  // Secrets (set in Cloudflare, never here): WHATSAPP_TOKEN, VERIFY_TOKEN, APP_SECRET (optional).
 }
