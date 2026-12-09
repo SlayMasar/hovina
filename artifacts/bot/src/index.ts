@@ -2,11 +2,14 @@
 import type { Env, ExecutionContext } from './types.ts';
 import { decide, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { fetchMedia, markRead, sendReply, sendText, validSignature } from './wa.ts';
-import { inboxPage, loginPage } from './admin.ts';
+import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
+import { inboxPage } from './inbox.ts';
+import { accountPage, dashboardPage, linksPage, loginPage, messagePage, setPasswordPage, teamPage } from './pages.ts';
 
 const now = () => Date.now();
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const owners = (env: Env) => (env.OWNER_PHONES || '').split(',').map((s) => s.replace(/\D/g, '')).filter(Boolean);
+const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '').replace(/^0(7\d{8})$/, '263$1');
 const base = (req: Request) => new URL(req.url).origin;
 
 export default {
@@ -113,21 +116,28 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
   if (!fresh.meta?.changes) return;
   const phone = m.from;
   const t = now();
+  // Team sign-in requests are not customer chats: answered here and kept out of the inbox.
+  // Someone from the team asking for a sign-in link ("login"). The very first time (no accounts yet) the owner's number gets the setup link.
+  if (m.type === 'text' && /^(login|log in|inbox|ctrl|admin)$/i.test((m.text?.body ?? '').trim())) {
+    const member = await env.DB.prepare('SELECT id FROM admin_users WHERE phone = ? AND is_active = 1').bind(phone).first<{ id: number }>();
+    const setup = !member && owners(env).includes(phone) && (await userCount(env)) === 0;
+    if (member || setup) {
+      const token = randomToken();
+      await env.DB.prepare('INSERT INTO login_links (token, phone, expires_at) VALUES (?, ?, ?)').bind(token, phone, t + 15 * 60_000).run();
+      const body = setup
+        ? `🔐 Set up the Hovina admin (works once, for 15 minutes):\n${base(req)}/Ctrl/setup?t=${token}`
+        : `🔐 Your Hovina admin sign-in link (works once, for 15 minutes):\n${base(req)}/Ctrl/wa?t=${token}`;
+      const r = await sendText(env, phone, body);
+      if (!r.ok) console.error('login link not sent', r.error);
+      return;
+    }
+  }
+
   await env.DB.prepare('INSERT OR IGNORE INTO contacts (phone, name, created_at) VALUES (?, ?, ?)').bind(phone, name ?? null, t).run();
   if (name) await env.DB.prepare('UPDATE contacts SET name = ? WHERE phone = ?').bind(name, phone).run();
   const d = describe(m);
   await logMessage(env, phone, 'in', 'customer', d.kind, d.text, { media: d.media, wa_id: m.id });
   await markRead(env, m.id);
-
-  // The owner asking for an inbox link.
-  if (owners(env).includes(phone) && /^(login|inbox|ctrl|admin)$/i.test(d.text.trim())) {
-    const token = randomToken();
-    await env.DB.prepare('INSERT INTO login_links (token, phone, expires_at) VALUES (?, ?, ?)').bind(token, phone, t + 15 * 60_000).run();
-    const body = `🔐 Your Hovina inbox link (works once, for 15 minutes):\n${base(req)}/Ctrl/login?t=${token}`;
-    const r = await sendText(env, phone, body);
-    await logMessage(env, phone, 'out', 'bot', 'text', '🔐 Inbox login link sent', { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
-    return;
-  }
 
   const c = (await getContact(env, phone))!;
   const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null };
@@ -147,101 +157,298 @@ async function alertTeam(env: Env, req: Request, phone: string, c: Contact & { a
   await env.DB.prepare('UPDATE contacts SET alert_at = ? WHERE phone = ?').bind(t, phone).run();
   const who = `${c.name ?? 'Someone'} (+${phone})`;
   const head = why === 'new lead' ? '🎯 New lead' : why === 'waiting' ? '💬 Waiting for a reply' : `🙋 ${why[0].toUpperCase()}${why.slice(1)}`;
-  const body = `${head}: ${who}\n“${preview(d.kind, d.text).slice(0, 200)}”\n\nReply: ${base(req)}/Ctrl?c=${phone}`;
-  for (const o of owners(env)) if (o !== phone) await sendText(env, o, body).catch(() => null);
+  const body = `${head}: ${who}\n“${preview(d.kind, d.text).slice(0, 200)}”\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`;
+  for (const o of await alertPhones(env)) if (o !== phone) await sendText(env, o, body).catch(() => null);
 }
 
-function randomToken(): string {
-  const b = new Uint8Array(24);
-  crypto.getRandomValues(b);
-  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+/** Who gets WhatsApp alerts: active team members with a number who can use the inbox (the owner's number if nobody yet). */
+async function alertPhones(env: Env): Promise<string[]> {
+  const rows = await env.DB.prepare('SELECT * FROM admin_users WHERE is_active = 1 AND phone IS NOT NULL AND password_hash IS NOT NULL').all<AdminUser>();
+  const list = rows.results.filter((u) => can(u, 'inbox')).map((u) => u.phone!).filter(Boolean);
+  return list.length ? [...new Set(list)] : owners(env);
 }
 
-// ---------- inbox (/Ctrl) ----------
 
-function cookie(req: Request, name: string): string | null {
-  const m = (req.headers.get('cookie') ?? '').match(new RegExp(`(?:^|; )${name}=([^;]+)`));
-  return m ? m[1] : null;
+// ---------- admin (/Ctrl) ----------
+
+const HTML_HEADERS = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' };
+const html = (s: string, status = 200, extra: Record<string, string> = {}) => new Response(s, { status, headers: { ...HTML_HEADERS, ...extra } });
+const redirect = (to: string, cookie?: string) => new Response(null, { status: 302, headers: cookie ? { Location: to, 'Set-Cookie': cookie } : { Location: to } });
+const back = (to: string, ok?: string, err?: string) => redirect(`${to}${to.includes('?') ? '&' : '?'}${ok ? 'ok=' + encodeURIComponent(ok) : 'err=' + encodeURIComponent(err ?? '')}`);
+const forbidden = () => back('/Ctrl', undefined, "You don't have access to that page. Ask the owner if you need it.");
+
+/** Forms come from our own pages only (the cookie is SameSite=Lax too). */
+function sameOrigin(req: Request): boolean {
+  const o = req.headers.get('origin');
+  return !o || o === new URL(req.url).origin;
 }
 
-async function session(req: Request, env: Env): Promise<string | null> {
-  const tok = cookie(req, 'hv_s');
-  if (!tok) return null;
-  const s = await env.DB.prepare('SELECT phone FROM sessions WHERE token = ? AND expires_at > ?').bind(tok, now()).first<{ phone: string }>();
-  return s?.phone ?? null;
+async function form(req: Request): Promise<{ get: (k: string) => string; all: (k: string) => string[] }> {
+  const f = await req.formData();
+  return { get: (k) => String(f.get(k) ?? '').trim(), all: (k) => f.getAll(k).map(String) };
+}
+
+async function linkToken(env: Env, t: string): Promise<{ phone: string } | null> {
+  if (!/^[0-9a-f]{48}$/.test(t)) return null;
+  return env.DB.prepare('SELECT phone FROM login_links WHERE token = ? AND expires_at > ?').bind(t, now()).first<{ phone: string }>();
+}
+
+async function inviteUser(env: Env, t: string): Promise<AdminUser | null> {
+  if (!/^[0-9a-f]{48}$/.test(t)) return null;
+  return env.DB.prepare('SELECT * FROM admin_users WHERE invite_token = ? AND invite_expires > ? AND is_active = 1').bind(t, now()).first<AdminUser>();
+}
+
+async function newLink(env: Env, req: Request, userId: number): Promise<string> {
+  const t = randomToken();
+  await env.DB.prepare('UPDATE admin_users SET invite_token = ?, invite_expires = ? WHERE id = ?').bind(t, now() + 7 * 86400_000, userId).run();
+  return `${base(req)}/Ctrl/join?t=${t}`;
 }
 
 async function ctrl(req: Request, env: Env, url: URL, p: string): Promise<Response> {
-  const html = (s: string, status = 200) => new Response(s, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } });
+  const post = req.method === 'POST';
+  if (post && !sameOrigin(req)) return html('Forbidden', 403);
+  const ip = req.headers.get('cf-connecting-ip') ?? '';
+
+  // ----- signed-out pages -----
   if (p === '/Ctrl/login') {
+    if (!post) {
+      if (await currentUser(env, req)) return redirect('/Ctrl');
+      return html(loginPage({ botNumber: env.BOT_NUMBER, ok: url.searchParams.get('ok') ?? undefined }));
+    }
+    const f = await form(req);
+    const email = f.get('email').toLowerCase();
+    const fail = (msg: string) => html(loginPage({ botNumber: env.BOT_NUMBER, error: msg, email }), 401);
+    if (await tooManyAttempts(env, email, ip)) return fail('Too many tries. Wait 15 minutes, or sign in with WhatsApp.');
+    const u = await env.DB.prepare('SELECT * FROM admin_users WHERE email = ?').bind(email).first<AdminUser>();
+    const ok = u && u.is_active === 1 && (await checkPassword(f.get('password'), u.password_hash));
+    if (!ok) {
+      await recordFailure(env, email, ip);
+      return fail(u && !u.is_active ? 'This account is switched off. Ask the owner.' : 'That email and password do not match.');
+    }
+    return redirect('/Ctrl', await startSession(env, req, u!.id));
+  }
+
+  // A one-time link from the bot ("login" on WhatsApp).
+  if (p === '/Ctrl/wa') {
     const t = url.searchParams.get('t') ?? '';
-    const row = await env.DB.prepare('SELECT phone FROM login_links WHERE token = ? AND expires_at > ?').bind(t, now()).first<{ phone: string }>();
-    if (!row) return html(loginPage(env, 'That link has expired or was already used. Send *login* to the Hovina WhatsApp for a new one.'), 401);
+    const row = await linkToken(env, t);
+    const u = row && (await env.DB.prepare('SELECT * FROM admin_users WHERE phone = ? AND is_active = 1').bind(row.phone).first<AdminUser>());
+    if (!u) return html(messagePage('Link expired', 'That sign-in link has expired or was already used.', env.BOT_NUMBER), 401);
     await env.DB.prepare('DELETE FROM login_links WHERE token = ?').bind(t).run();
-    const s = randomToken();
-    await env.DB.prepare('INSERT INTO sessions (token, phone, expires_at) VALUES (?, ?, ?)').bind(s, row.phone, now() + 30 * 86400_000).run();
-    return new Response(null, { status: 302, headers: { Location: '/Ctrl', 'Set-Cookie': `hv_s=${s}; Path=/Ctrl; HttpOnly; Secure; SameSite=Lax; Max-Age=${30 * 86400}` } });
+    return redirect(u.password_hash ? '/Ctrl' : '/Ctrl/account?ok=' + encodeURIComponent('Signed in. Choose a password below.'), await startSession(env, req, u.id));
   }
-  const me = await session(req, env);
-  if (!me) return p.startsWith('/Ctrl/api') ? json({ error: 'Signed out' }, 401) : html(loginPage(env));
-  if (p === '/Ctrl/logout') {
-    await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(cookie(req, 'hv_s')).run();
-    return new Response(null, { status: 302, headers: { Location: '/Ctrl', 'Set-Cookie': 'hv_s=; Path=/Ctrl; Max-Age=0' } });
+
+  // First account (the owner), reached from the bot's setup link.
+  if (p === '/Ctrl/setup') {
+    const t = post ? (await req.clone().formData()).get('t')?.toString() ?? '' : url.searchParams.get('t') ?? '';
+    const row = await linkToken(env, t);
+    if (!row || (await userCount(env)) > 0) return html(messagePage('Link expired', 'This setup link has expired, or the admin is already set up.', env.BOT_NUMBER), 401);
+    if (!post) return html(setPasswordPage({ kind: 'setup', token: t }));
+    const f = await form(req);
+    const name = f.get('name'), email = f.get('email').toLowerCase(), pw = f.get('password');
+    const err = !name ? 'Enter your name.' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? 'Enter a valid email.' : passwordProblem(pw) ?? (pw !== f.get('password2') ? 'The two passwords are different.' : null);
+    if (err) return html(setPasswordPage({ kind: 'setup', token: t, name, email, error: err }), 400);
+    const r = await env.DB.prepare("INSERT INTO admin_users (name, email, phone, password_hash, role, perms, created_at) VALUES (?, ?, ?, ?, 'owner', '[]', ?) RETURNING id")
+      .bind(name, email, row.phone, await hashPassword(pw), now()).first<{ id: number }>();
+    await env.DB.prepare('DELETE FROM login_links WHERE token = ?').bind(t).run();
+    return redirect('/Ctrl?ok=' + encodeURIComponent('Welcome! Your owner account is ready.'), await startSession(env, req, r!.id));
   }
-  if (p === '/Ctrl') return html(inboxPage(env));
 
-  if (p.startsWith('/Ctrl/media/')) return fetchMedia(env, decodeURIComponent(p.slice(12)));
+  // Accept an invite, or a password reset link from the owner.
+  if (p === '/Ctrl/join') {
+    const t = post ? (await req.clone().formData()).get('t')?.toString() ?? '' : url.searchParams.get('t') ?? '';
+    const u = await inviteUser(env, t);
+    if (!u) return html(messagePage('Link expired', 'This link has expired or was already used. Ask the owner for a new one.', env.BOT_NUMBER), 401);
+    const kind = u.password_hash ? 'reset' : 'join';
+    if (!post) return html(setPasswordPage({ kind, token: t, name: u.name, email: u.email }));
+    const f = await form(req);
+    const pw = f.get('password');
+    const err = passwordProblem(pw) ?? (pw !== f.get('password2') ? 'The two passwords are different.' : null);
+    if (err) return html(setPasswordPage({ kind, token: t, name: u.name, email: u.email, error: err }), 400);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE admin_users SET password_hash = ?, invite_token = NULL, invite_expires = 0 WHERE id = ?').bind(await hashPassword(pw), u.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id),
+    ]);
+    return redirect('/Ctrl?ok=' + encodeURIComponent(kind === 'join' ? `Welcome to the Hovina admin, ${u.name.split(' ')[0]}!` : 'Password saved.'), await startSession(env, req, u.id));
+  }
 
+  // ----- signed in -----
+  const user = await currentUser(env, req);
+  if (!user) return p.startsWith('/Ctrl/api') ? json({ error: 'Signed out' }, 401) : redirect('/Ctrl/login');
+  if (p === '/Ctrl/logout') { await endSession(env, req); return redirect('/Ctrl/login?ok=' + encodeURIComponent('Signed out.'), clearCookie); }
+  const need = (perm: string) => (can(user, perm) ? null : p.startsWith('/Ctrl/api') ? json({ error: 'No access' }, 403) : forbidden());
+
+  if (p === '/Ctrl') {
+    const t0 = now(), day = new Date(t0 + 2 * 3600_000); day.setUTCHours(0, 0, 0, 0);
+    const [s1, s2] = await env.DB.batch([
+      env.DB.prepare(`SELECT
+        SUM(CASE WHEN status = 'open' AND mode = 'human' AND last_human_at < last_in_at THEN 1 ELSE 0 END) AS needs,
+        SUM(CASE WHEN lead = 1 AND created_at > ?1 THEN 1 ELSE 0 END) AS leads7,
+        SUM(CASE WHEN last_in_at >= ?2 THEN 1 ELSE 0 END) AS today,
+        (SELECT COUNT(*) FROM admin_users WHERE is_active = 1) AS team FROM contacts`).bind(t0 - 7 * 86400_000, day.getTime() - 2 * 3600_000),
+      env.DB.prepare('SELECT phone, name, last_text, last_at, lead FROM contacts ORDER BY last_at DESC LIMIT 5'),
+    ]);
+    const st = (s1.results[0] ?? {}) as Record<string, number>;
+    return html(dashboardPage(user, { needs: st.needs ?? 0, leads7: st.leads7 ?? 0, chatsToday: st.today ?? 0, team: st.team ?? 0, recent: s2.results as never, canInbox: can(user, 'inbox'), canTeam: can(user, 'team') }));
+  }
+
+  if (p === '/Ctrl/inbox') return need('inbox') ?? html(inboxPage(user));
+  if (p.startsWith('/Ctrl/media/')) return need('inbox') ?? fetchMedia(env, decodeURIComponent(p.slice(12)));
+
+  if (p === '/Ctrl/links') {
+    const no = need('ad_links'); if (no) return no;
+    const rows = await env.DB.prepare("SELECT COALESCE(source, 'other') AS source, COUNT(*) AS n FROM contacts WHERE lead = 1 GROUP BY source ORDER BY n DESC").all<{ source: string; n: number }>();
+    return html(linksPage(user, env.BOT_NUMBER, rows.results));
+  }
+
+  // ----- team -----
+  if (p === '/Ctrl/team' || p.startsWith('/Ctrl/team/')) {
+    const no = need('team'); if (no) return no;
+    if (p === '/Ctrl/team' && !post) {
+      const all = await env.DB.prepare("SELECT * FROM admin_users ORDER BY role = 'owner' DESC, is_active DESC, name").all<AdminUser>();
+      const nl = url.searchParams.get('link');
+      let newLinkInfo;
+      if (nl) {
+        const m = all.results.find((x) => x.id === Number(url.searchParams.get('id')));
+        if (m && m.invite_token && m.invite_expires > now() && nl === m.invite_token) newLinkInfo = { name: m.name, phone: m.phone, url: `${base(req)}/Ctrl/join?t=${m.invite_token}`, kind: (m.password_hash ? 'reset' : 'invite') as 'reset' | 'invite' };
+      }
+      return html(teamPage(user, all.results, { newLink: newLinkInfo, editId: Number(url.searchParams.get('edit')) || undefined }));
+    }
+    if (!post) return redirect('/Ctrl/team');
+    const f = await form(req);
+    const perms = JSON.stringify(f.all('perm').filter((k) => PERM_KEYS.includes(k)));
+    if (p === '/Ctrl/team/add') {
+      const name = f.get('name'), email = f.get('email').toLowerCase(), phone = digits(f.get('phone')) || null;
+      if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return back('/Ctrl/team', undefined, 'Enter a name and a valid email.');
+      if (phone && !/^\d{9,15}$/.test(phone)) return back('/Ctrl/team', undefined, 'That WhatsApp number does not look right. Include the country code, e.g. 263 77 123 4567.');
+      if (await env.DB.prepare('SELECT 1 FROM admin_users WHERE email = ?').bind(email).first()) return back('/Ctrl/team', undefined, 'Someone on the team already uses that email.');
+      const r = await env.DB.prepare('INSERT INTO admin_users (name, email, phone, role, perms, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id').bind(name, email, phone, 'member', perms, user.id, now()).first<{ id: number }>();
+      const link = await newLink(env, req, r!.id);
+      return redirect(`/Ctrl/team?id=${r!.id}&link=${new URL(link).searchParams.get('t')}&ok=${encodeURIComponent(`${name} added. Send them the link below.`)}`);
+    }
+    const m = /^\/Ctrl\/team\/(\d+)\/(edit|link|off|on|remove)$/.exec(p);
+    if (!m) return redirect('/Ctrl/team');
+    const target = await env.DB.prepare('SELECT * FROM admin_users WHERE id = ?').bind(Number(m[1])).first<AdminUser>();
+    if (!target) return back('/Ctrl/team', undefined, 'That person is not on the team any more.');
+    if (target.role === 'owner') return back('/Ctrl/team', undefined, "The owner's account can't be changed here.");
+    if (target.id === user.id && m[2] !== 'edit' && m[2] !== 'link') return back('/Ctrl/team', undefined, "You can't do that to your own account.");
+    switch (m[2]) {
+      case 'edit': {
+        const phone = digits(f.get('phone')) || null;
+        if (phone && !/^\d{9,15}$/.test(phone)) return back(`/Ctrl/team?edit=${target.id}`, undefined, 'That WhatsApp number does not look right.');
+        // Someone who manages the team can't take the Team permission away from themselves.
+        const keep = target.id === user.id && !JSON.parse(perms).includes('team') ? JSON.stringify([...JSON.parse(perms), 'team']) : perms;
+        await env.DB.prepare('UPDATE admin_users SET name = ?, phone = ?, perms = ? WHERE id = ?').bind(f.get('name') || target.name, phone, keep, target.id).run();
+        return back('/Ctrl/team', `Saved. ${target.name.split(' ')[0]} can now: ${permsOf({ ...target, perms: keep }).length ? permsOf({ ...target, perms: keep }).join(', ').replace(/_/g, ' ') : 'nothing yet'}.`);
+      }
+      case 'link': {
+        const link = await newLink(env, req, target.id);
+        return redirect(`/Ctrl/team?id=${target.id}&link=${new URL(link).searchParams.get('t')}&ok=${encodeURIComponent('New link made. Any older link stops working.')}`);
+      }
+      case 'off':
+        await env.DB.batch([env.DB.prepare('UPDATE admin_users SET is_active = 0 WHERE id = ?').bind(target.id), env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id)]);
+        return back('/Ctrl/team', `${target.name} is switched off and signed out.`);
+      case 'on':
+        await env.DB.prepare('UPDATE admin_users SET is_active = 1 WHERE id = ?').bind(target.id).run();
+        return back('/Ctrl/team', `${target.name} is switched back on.`);
+      case 'remove':
+        await env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id), env.DB.prepare('DELETE FROM admin_users WHERE id = ?').bind(target.id)]);
+        return back('/Ctrl/team', `${target.name} was removed from the team.`);
+    }
+  }
+
+  // ----- my account -----
+  if (p === '/Ctrl/account') {
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND expires_at > ?').bind(user.id, now()).first<{ n: number }>();
+    return html(accountPage(user, n?.n ?? 1));
+  }
+  if (p.startsWith('/Ctrl/account/') && post) {
+    const f = await form(req);
+    if (p === '/Ctrl/account/profile') {
+      const phone = digits(f.get('phone')) || null;
+      if (phone && !/^\d{9,15}$/.test(phone)) return back('/Ctrl/account', undefined, 'That WhatsApp number does not look right. Include the country code.');
+      if (phone && (await env.DB.prepare('SELECT 1 FROM admin_users WHERE phone = ? AND id != ?').bind(phone, user.id).first())) return back('/Ctrl/account', undefined, 'Another team member already uses that number.');
+      let email = user.email;
+      if (user.role === 'owner' && f.get('email')) {
+        email = f.get('email').toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return back('/Ctrl/account', undefined, 'Enter a valid email.');
+        if (await env.DB.prepare('SELECT 1 FROM admin_users WHERE email = ? AND id != ?').bind(email, user.id).first()) return back('/Ctrl/account', undefined, 'Someone on the team already uses that email.');
+      }
+      await env.DB.prepare('UPDATE admin_users SET name = ?, phone = ?, email = ? WHERE id = ?').bind(f.get('name') || user.name, phone, email, user.id).run();
+      return back('/Ctrl/account', 'Profile saved.');
+    }
+    if (p === '/Ctrl/account/password') {
+      const pw = f.get('password');
+      // Signed in with a WhatsApp link and no password yet / forgotten: the current password may be left empty
+      // only right after a WhatsApp sign-in (a session that is less than 15 minutes old).
+      const fresh = await env.DB.prepare('SELECT created_at FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').bind(user.id).first<{ created_at: number }>();
+      const skip = !f.get('current') && (!user.password_hash || now() - (fresh?.created_at ?? 0) < 15 * 60_000);
+      if (!skip && !(await checkPassword(f.get('current'), user.password_hash))) return back('/Ctrl/account', undefined, 'Your current password is not right.');
+      const err = passwordProblem(pw) ?? (pw !== f.get('password2') ? 'The two new passwords are different.' : null);
+      if (err) return back('/Ctrl/account', undefined, err);
+      await env.DB.prepare('UPDATE admin_users SET password_hash = ? WHERE id = ?').bind(await hashPassword(pw), user.id).run();
+      return back('/Ctrl/account', 'Password changed.');
+    }
+    if (p === '/Ctrl/account/signout-others') {
+      await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').bind(user.id, (req.headers.get('cookie') ?? '').match(/hv_admin=([0-9a-f]+)/)?.[1] ?? '').run();
+      return back('/Ctrl/account', 'Signed out on every other device.');
+    }
+  }
+
+  // ----- inbox API -----
+  if (p === '/Ctrl/api/counts') {
+    if (!can(user, 'inbox')) return json({ needs: 0 });
+    const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM contacts WHERE status = 'open' AND mode = 'human' AND last_human_at < last_in_at").first<{ n: number }>();
+    return json({ needs: r?.n ?? 0 });
+  }
+  if (p.startsWith('/Ctrl/api/')) {
+    const no = need('inbox'); if (no) return no;
+    return inboxApi(req, env, url, p);
+  }
+  return redirect('/Ctrl');
+}
+
+async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Response> {
   if (p === '/Ctrl/api/chats') {
     const f = url.searchParams.get('f') ?? 'needs';
-    // "Needs reply": a person is handling the chat and the customer spoke last. Chats the bot answered on its own do not count.
-    const needs = `status = 'open' AND mode = 'human' AND human_until > ${now()} AND last_dir = 'in'`;
+    // "Needs reply": handed to the team, and nobody from the team has answered the customer's latest message yet.
+    const needs = `status = 'open' AND mode = 'human' AND last_human_at < last_in_at`;
     const where = f === 'leads' ? 'lead = 1' : f === 'all' ? '1 = 1' : needs;
     const rows = await env.DB.prepare(`SELECT phone, name, mode, human_until, lead, interest, source, status, unread, last_at, last_dir, last_text FROM contacts WHERE ${where} ORDER BY last_at DESC LIMIT 200`).all();
     const counts = await env.DB.prepare(`SELECT
-      SUM(CASE WHEN status = 'open' AND mode = 'human' AND human_until > ?1 AND last_dir = 'in' THEN 1 ELSE 0 END) AS needs,
-      SUM(lead) AS leads, COUNT(*) AS total FROM contacts`).bind(now()).first();
+      SUM(CASE WHEN status = 'open' AND mode = 'human' AND last_human_at < last_in_at THEN 1 ELSE 0 END) AS needs,
+      SUM(lead) AS leads, COUNT(*) AS total FROM contacts`).first();
     return json({ rows: rows.results, counts, now: now() });
   }
-
   const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode)?$/.exec(p);
-  if (m) {
-    const phone = m[1];
-    const c = await getContact(env, phone);
-    if (!c) return json({ error: 'No such chat' }, 404);
-    if (!m[2]) {
-      const msgs = await env.DB.prepare('SELECT id, dir, by, kind, body, media_id, status, created_at FROM messages WHERE phone = ? ORDER BY id DESC LIMIT 300').bind(phone).all();
-      await env.DB.prepare('UPDATE contacts SET unread = 0 WHERE phone = ?').bind(phone).run();
-      return json({ contact: c, messages: msgs.results.reverse(), now: now() });
-    }
-    if (req.method !== 'POST' || req.headers.get('x-hv') !== '1') return json({ error: 'Bad request' }, 400);
-    const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string };
-    if (m[2] === '/send') {
-      const text = (body.text ?? '').trim();
-      if (!text) return json({ error: 'Type a message first' }, 400);
-      const last = await env.DB.prepare('SELECT last_in_at FROM contacts WHERE phone = ?').bind(phone).first<{ last_in_at: number }>();
-      if (now() - (last?.last_in_at ?? 0) > 24 * 3600_000) {
-        return json({ error: "WhatsApp only allows replies within 24 hours of the customer's last message. Ask them to message again, or call them." }, 409);
-      }
-      const r = await sendText(env, phone, text);
-      await logMessage(env, phone, 'out', 'team', 'text', text, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
-      if (!r.ok) return json({ error: `Not sent: ${r.error}` }, 502);
-      await patchContact(env, phone, { ...teamReplied(now()), unread: 0 });
-      return json({ ok: true });
-    }
-    if (m[2] === '/mode') {
-      if (body.mode === 'bot') await patchContact(env, phone, { mode: 'bot', human_until: 0, unknown_count: 0, unread: 0 });
-      else if (body.mode === 'human') await patchContact(env, phone, { mode: 'human', handover_at: now(), human_until: now() + 24 * 3600_000, ack_sent: 1 });
-      else if (body.mode === 'done') await patchContact(env, phone, { status: 'done', mode: 'bot', human_until: 0, unread: 0 });
-      else if (body.mode === 'open') await patchContact(env, phone, { status: 'open' });
-      else return json({ error: 'Unknown mode' }, 400);
-      return json({ ok: true });
-    }
+  if (!m) return json({ error: 'Not found' }, 404);
+  const phone = m[1];
+  const c = await getContact(env, phone);
+  if (!c) return json({ error: 'No such chat' }, 404);
+  if (!m[2]) {
+    const msgs = await env.DB.prepare('SELECT id, dir, by, kind, body, media_id, status, created_at FROM messages WHERE phone = ? ORDER BY id DESC LIMIT 300').bind(phone).all();
+    await env.DB.prepare('UPDATE contacts SET unread = 0 WHERE phone = ?').bind(phone).run();
+    return json({ contact: c, messages: msgs.results.reverse(), now: now() });
   }
-
-  if (p === '/Ctrl/api/links') {
-    const rows = await env.DB.prepare("SELECT COALESCE(source, 'other') AS source, COUNT(*) AS n FROM contacts WHERE lead = 1 GROUP BY source ORDER BY n DESC").all();
-    return json({ bot: env.BOT_NUMBER, sources: rows.results });
+  if (req.method !== 'POST' || req.headers.get('x-hv') !== '1') return json({ error: 'Bad request' }, 400);
+  const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string };
+  if (m[2] === '/send') {
+    const text = (body.text ?? '').trim();
+    if (!text) return json({ error: 'Type a message first' }, 400);
+    const last = await env.DB.prepare('SELECT last_in_at FROM contacts WHERE phone = ?').bind(phone).first<{ last_in_at: number }>();
+    if (now() - (last?.last_in_at ?? 0) > 24 * 3600_000) {
+      return json({ error: "WhatsApp only allows replies within 24 hours of the customer's last message. Ask them to message again, or call them." }, 409);
+    }
+    const r = await sendText(env, phone, text);
+    await logMessage(env, phone, 'out', 'team', 'text', text, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
+    if (!r.ok) return json({ error: `Not sent: ${r.error}` }, 502);
+    await patchContact(env, phone, { ...teamReplied(now()), unread: 0 });
+    return json({ ok: true });
   }
-  return json({ error: 'Not found' }, 404);
+  if (body.mode === 'bot') await patchContact(env, phone, { mode: 'bot', human_until: 0, unread: 0 });
+  else if (body.mode === 'human') await patchContact(env, phone, { mode: 'human', handover_at: now(), human_until: now() + 24 * 3600_000, ack_sent: 1, last_human_at: now() });
+  else if (body.mode === 'done') await patchContact(env, phone, { status: 'done', mode: 'bot', human_until: 0, unread: 0 });
+  else if (body.mode === 'open') await patchContact(env, phone, { status: 'open' });
+  else return json({ error: 'Unknown mode' }, 400);
+  return json({ ok: true });
 }

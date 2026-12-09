@@ -1,0 +1,182 @@
+// The Hovina admin shell: sidebar navigation (a drawer on phones), page title, toasts and our own confirm pop-up.
+import { can, type AdminUser } from './auth.ts';
+
+export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+export const CSS = `
+:root{--ink:#0A2A2F;--ink2:#123a40;--paper:#F3F0E8;--sand:#E3AE69;--bronze:#B07A45;--mute:#5f6763;--line:rgba(10,42,47,.13);--card:#FBF9F4;--white:#fff;--green:#1DAA61;--red:#b3261e}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--paper)}
+body{font-family:'DM Sans',system-ui,sans-serif;color:var(--ink);min-height:100vh;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+.logo{font:800 24px 'Bricolage Grotesque',system-ui;letter-spacing:-.6px;display:inline-flex;align-items:flex-end;gap:3px;text-decoration:none}
+.logo i{display:inline-block;width:10px;height:22px;background:var(--sand);border-radius:3px;margin-bottom:2px}
+.shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+.side{background:var(--ink);color:var(--paper);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;padding:20px 14px}
+.side .brand{display:flex;align-items:center;gap:10px;padding:4px 10px 22px}
+.side .brand small{font:500 11px 'DM Mono',monospace;letter-spacing:1.6px;text-transform:uppercase;color:var(--sand);border:1px solid rgba(227,174,105,.4);border-radius:99px;padding:2px 8px}
+.nav{flex:1;overflow-y:auto}
+.nav h6{font:500 11px 'DM Mono',monospace;letter-spacing:1.6px;text-transform:uppercase;color:rgba(243,240,232,.45);padding:14px 12px 6px}
+.nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;text-decoration:none;font:500 15px 'DM Sans';color:rgba(243,240,232,.85)}
+.nav a:hover{background:rgba(243,240,232,.07)}
+.nav a.on{background:var(--sand);color:var(--ink);font-weight:700}
+.nav a svg{width:20px;height:20px;flex:none}
+.nav a .badge{margin-left:auto;background:var(--green);color:#fff;font:700 12px/20px 'DM Sans';min-width:22px;height:20px;border-radius:99px;text-align:center;padding:0 6px}
+.nav a.on .badge{background:var(--ink);color:var(--sand)}
+.me{border-top:1px solid rgba(243,240,232,.12);padding:14px 8px 0;display:flex;align-items:center;gap:10px}
+.av{flex:none;width:38px;height:38px;border-radius:50%;background:var(--sand);color:var(--ink);display:grid;place-items:center;font:800 16px 'Bricolage Grotesque',system-ui}
+.me .who{min-width:0;flex:1}
+.me .who b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me .who span{font-size:12px;color:rgba(243,240,232,.6)}
+.me a{color:rgba(243,240,232,.7);font-size:13px;text-decoration:none;border:1px solid rgba(243,240,232,.25);border-radius:99px;padding:5px 10px;white-space:nowrap}
+.mtop{display:none}
+main{padding:30px 34px 60px;min-width:0}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px;flex-wrap:wrap}
+.ph h1{font:800 34px/1.05 'Bricolage Grotesque',system-ui;letter-spacing:-1.2px}
+.ph p{color:var(--mute);margin-top:6px;font-size:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px}
+.card h2{font:800 20px 'Bricolage Grotesque',system-ui;letter-spacing:-.4px;margin-bottom:4px}
+.card .sub{color:var(--mute);font-size:14px;margin-bottom:14px}
+.grid{display:grid;gap:16px}
+.stats{grid-template-columns:repeat(4,1fr)}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 20px;text-decoration:none;display:block}
+.stat .k{font:500 12px 'DM Mono',monospace;letter-spacing:1.2px;text-transform:uppercase;color:var(--mute)}
+.stat .v{font:800 40px/1.1 'Bricolage Grotesque',system-ui;letter-spacing:-1px;margin-top:8px}
+.stat.hot{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.stat.hot .k{color:var(--sand)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);border-radius:99px;padding:10px 18px;font:700 15px 'DM Sans';cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--ink)}
+.btn.small{padding:6px 12px;font-size:13px;font-weight:600}
+.btn.danger{border-color:var(--red);color:var(--red);background:transparent}
+.btn.sand{background:var(--sand);border-color:var(--sand);color:var(--ink)}
+.btn:disabled{opacity:.5;cursor:default}
+label.f{display:block;margin-bottom:14px}
+label.f span{display:block;font:600 14px 'DM Sans';margin-bottom:6px}
+label.f small{display:block;color:var(--mute);font-size:13px;margin-top:5px}
+.in{width:100%;border:1.5px solid var(--line);background:var(--white);border-radius:14px;padding:12px 14px;font-size:16px;outline:none}
+.in:focus{border-color:var(--ink);box-shadow:0 0 0 3px rgba(227,174,105,.35)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.perms{display:grid;gap:8px;margin:6px 0 16px}
+.perm{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--line);background:var(--white);border-radius:14px;padding:12px 14px;cursor:pointer}
+.perm input{width:20px;height:20px;margin-top:2px;accent-color:var(--ink);flex:none}
+.perm b{display:block;font-size:15px}
+.perm span{color:var(--mute);font-size:13px}
+.chip{display:inline-block;font:600 12px 'DM Sans';border:1px solid var(--line);background:var(--white);border-radius:99px;padding:3px 10px;margin:2px 4px 2px 0}
+.chip.owner{background:var(--sand);border-color:var(--sand)}
+.chip.ok{background:#dff5e8;border-color:#bfe8d0}
+.chip.wait{background:#fff3dc;border-color:#f2d9a8}
+.chip.off{background:#eee;color:#777}
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{text-align:left;font:500 12px 'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;color:var(--mute);padding:10px 12px;border-bottom:1px solid var(--line)}
+.tbl td{padding:14px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-size:15px}
+.tbl td .muted{color:var(--mute);font-size:13px}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.note{background:#fff3dc;border:1px solid #f2d9a8;border-radius:14px;padding:12px 14px;font-size:14px;margin-bottom:16px}
+.linkbox{display:flex;gap:8px;align-items:center;background:var(--white);border:1.5px dashed var(--bronze);border-radius:14px;padding:10px 12px;margin:10px 0}
+.linkbox code{flex:1;font:500 13px 'DM Mono',monospace;word-break:break-all}
+#toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:14px;font:500 15px 'DM Sans';opacity:0;transition:.25s;pointer-events:none;max-width:92vw;z-index:50;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#toast.err{background:var(--red)}
+.modal{position:fixed;inset:0;background:rgba(10,42,47,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:60}
+.modal.on{display:flex}
+.modal .box{background:var(--card);border-radius:22px;max-width:420px;width:100%;padding:24px;box-shadow:0 30px 80px rgba(0,0,0,.35)}
+.modal .box p{font:600 17px/1.4 'DM Sans';margin-bottom:18px}
+.modal .box .acts{justify-content:flex-end}
+@media(max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .side{position:fixed;inset:0 auto 0 0;width:270px;z-index:40;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px rgba(0,0,0,.3)}
+  .side.open{transform:none}
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:39;display:none}
+  .scrim.on{display:block}
+  .mtop{display:flex;position:sticky;top:0;z-index:30;background:var(--ink);color:var(--paper);align-items:center;gap:12px;padding:12px 16px}
+  .mtop button{background:none;border:0;color:var(--paper);font-size:24px;line-height:1;cursor:pointer;position:relative}
+  .mtop .dot{position:absolute;top:-2px;right:-6px;width:10px;height:10px;border-radius:50%;background:var(--green);display:none}
+  main{padding:20px 16px 50px}
+  .ph h1{font-size:28px}
+  .stats{grid-template-columns:1fr 1fr}
+  .row2{grid-template-columns:1fr}
+  .tbl thead{display:none}
+  .tbl tr{display:block;border-bottom:1px solid var(--line);padding:10px 0}
+  .tbl td{display:block;border:0;padding:4px 2px}
+}
+`;
+
+export const FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=DM+Mono:wght@500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">';
+
+export const head = (title: string, extraCss = '') =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#0A2A2F">
+<title>${esc(title)} · Hovina Admin</title>${FONTS}<style>${CSS}${extraCss}</style></head>`;
+
+const I = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICONS = {
+  home: I('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'),
+  inbox: I('<path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>'),
+  links: I('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
+  team: I('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>'),
+  account: I('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+};
+
+/** The admin menu. A new feature adds a line here with the permission it needs. */
+const NAV: { group: string; items: { href: string; label: string; icon: keyof typeof ICONS; perm?: string; badge?: string }[] }[] = [
+  { group: 'Overview', items: [{ href: '/Ctrl', label: 'Dashboard', icon: 'home' }] },
+  { group: 'Customers', items: [
+    { href: '/Ctrl/inbox', label: 'Inbox', icon: 'inbox', perm: 'inbox', badge: 'needs' },
+    { href: '/Ctrl/links', label: 'Ad links & leads', icon: 'links', perm: 'ad_links' },
+  ] },
+  { group: 'Admin', items: [
+    { href: '/Ctrl/team', label: 'Team', icon: 'team', perm: 'team' },
+    { href: '/Ctrl/account', label: 'My account', icon: 'account' },
+  ] },
+];
+
+export function page(opts: { user: AdminUser; title: string; active: string; body: string; intro?: string; actions?: string; extraCss?: string; script?: string; bare?: boolean }): string {
+  const u = opts.user;
+  const nav = NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || can(u, i.perm)) }))
+    .filter((g) => g.items.length)
+    .map((g) => `<h6>${g.group}</h6>` + g.items.map((i) => `<a href="${i.href}" class="${opts.active === i.href ? 'on' : ''}">${ICONS[i.icon]}<span>${i.label}</span>${i.badge ? `<span class="badge" data-badge="${i.badge}" hidden></span>` : ''}</a>`).join(''))
+    .join('');
+  const initial = (u.name || u.email).trim()[0]?.toUpperCase() ?? '?';
+  return `${head(opts.title, opts.extraCss)}<body>
+<div class="mtop"><button type="button" id="menu" aria-label="Menu">☰<span class="dot" id="mdot"></span></button><a class="logo" href="/Ctrl" style="color:var(--paper)">Hovina<i></i></a></div>
+<div class="scrim" id="scrim"></div>
+<div class="shell">
+<aside class="side" id="side">
+  <div class="brand"><a class="logo" href="/Ctrl" style="color:var(--paper)">Hovina<i></i></a><small>Admin</small></div>
+  <nav class="nav">${nav}</nav>
+  <div class="me"><div class="av">${esc(initial)}</div><div class="who"><b>${esc(u.name)}</b><span>${u.role === 'owner' ? 'Owner' : 'Team'}</span></div><a href="/Ctrl/logout">Log out</a></div>
+</aside>
+<main>${opts.bare ? opts.body : `<div class="ph"><div><h1>${esc(opts.title)}</h1>${opts.intro ? `<p>${opts.intro}</p>` : ''}</div>${opts.actions ?? ''}</div>${opts.body}`}</main>
+</div>
+<div id="toast"></div>
+<div class="modal" id="confirm"><div class="box"><p id="confirm-q"></p><div class="acts"><button class="btn ghost" type="button" id="confirm-no">Cancel</button><button class="btn" type="button" id="confirm-yes">Yes</button></div></div></div>
+<script>${SHELL_JS(can(u, 'inbox'))}</script>${opts.script ? `<script>${opts.script}</script>` : ''}
+</body></html>`;
+}
+
+const SHELL_JS = (inbox: boolean) => `
+(function(){
+  var side=document.getElementById('side'),scrim=document.getElementById('scrim');
+  function nav(o){side.classList.toggle('open',o);scrim.classList.toggle('on',o);}
+  document.getElementById('menu').onclick=function(){nav(true)};scrim.onclick=function(){nav(false)};
+  window.toast=function(m,err){var t=document.getElementById('toast');t.textContent=m;t.className=err?'on err':'on';clearTimeout(t._h);t._h=setTimeout(function(){t.className=err?'err':''},err?6000:3200);};
+  var q=new URLSearchParams(location.search);
+  if(q.get('ok')||q.get('err')){toast(q.get('ok')||q.get('err'),!!q.get('err'));q.delete('ok');q.delete('err');history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:''));}
+  // Our own confirm pop-up: data-confirm="Question?" on a form or button.
+  var modal=document.getElementById('confirm'),pending=null;
+  window.mjConfirm=function(msg){return new Promise(function(res){document.getElementById('confirm-q').textContent=msg;modal.classList.add('on');pending=res;});};
+  function close(v){modal.classList.remove('on');if(pending){pending(v);pending=null;}}
+  document.getElementById('confirm-yes').onclick=function(){close(true)};document.getElementById('confirm-no').onclick=function(){close(false)};
+  modal.onclick=function(e){if(e.target===modal)close(false)};
+  document.addEventListener('submit',function(e){var f=e.target,b=e.submitter,msg=(b&&b.getAttribute('data-confirm'))||f.getAttribute('data-confirm');
+    if(!msg||f._ok)return;e.preventDefault();mjConfirm(msg).then(function(y){if(!y)return;f._ok=1;if(b&&b.name){var h=document.createElement('input');h.type='hidden';h.name=b.name;h.value=b.value;f.appendChild(h);}f.submit();});},true);
+  document.querySelectorAll('[data-copy]').forEach(function(b){b.onclick=function(){navigator.clipboard.writeText(b.getAttribute('data-copy')).then(function(){toast('Copied')});};});
+  ${inbox ? `
+  var lastNeeds=null;
+  function beep(){try{var a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.18);}catch(_){}}
+  function counts(){fetch('/Ctrl/api/counts').then(function(r){return r.ok?r.json():null}).then(function(j){if(!j)return;var n=j.needs||0;
+    document.querySelectorAll('[data-badge=needs]').forEach(function(b){b.textContent=n;b.hidden=!n;});document.getElementById('mdot').style.display=n?'block':'none';
+    if(lastNeeds!==null&&n>lastNeeds){beep();if(window.Notification&&Notification.permission==='granted')new Notification('Hovina: a customer is waiting',{body:n+' chat'+(n>1?'s':'')+' need a reply'});}
+    lastNeeds=n;document.title=(n?'('+n+') ':'')+document.title.replace(/^\\(\\d+\\) /,'');}).catch(function(){});}
+  counts();setInterval(counts,8000);` : ''}
+})();`;
