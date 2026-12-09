@@ -2,7 +2,7 @@
 import type { Env, ExecutionContext } from './types.ts';
 import { aiDecision, decide, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
-import { fetchMedia, markRead, sendReply, sendText, validSignature } from './wa.ts';
+import { fetchMedia, markRead, sendFile, sendReply, sendText, validSignature } from './wa.ts';
 import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
 import { inboxPage } from './inbox.ts';
 import { accountPage, dashboardPage, linksPage, loginPage, messagePage, setPasswordPage, teamPage } from './pages.ts';
@@ -77,7 +77,7 @@ function describe(m: WaMessage): { kind: string; text: string; buttonId?: string
       return { kind: 'button', text: r?.title ?? '', buttonId: r?.id };
     }
     case 'image': return { kind: 'image', text: m.image?.caption ?? '', media: m.image?.id };
-    case 'document': return { kind: 'document', text: m.document?.caption || m.document?.filename || '', media: m.document?.id };
+    case 'document': return { kind: 'document', text: [m.document?.filename || 'Document', m.document?.caption].filter(Boolean).join('\n'), media: m.document?.id };
     case 'audio': return { kind: 'voice note', text: '', media: m.audio?.id };
     case 'video': return { kind: 'video', text: m.video?.caption ?? '', media: m.video?.id };
     case 'sticker': return { kind: 'sticker', text: '', media: m.sticker?.id };
@@ -115,7 +115,8 @@ export function cleanName(raw?: string | null): string | null {
   return /[\p{L}\p{N}]/u.test(n) ? n.slice(0, 60) : null;
 }
 
-const preview = (kind: string, body: string) => (kind === 'text' || kind === 'button' || kind === 'buttons' ? body : `[${kind}]${body ? ' ' + body : ''}`).slice(0, 160);
+const KIND_LABEL: Record<string, string> = { image: '📷 Photo', video: '🎥 Video', 'voice note': '🎤 Voice note', audio: '🎵 Audio', document: '📄', sticker: 'Sticker', location: '📍 Location' };
+const preview = (kind: string, body: string) => (kind === 'text' || kind === 'button' || kind === 'buttons' ? body : `${KIND_LABEL[kind] ?? `[${kind}]`}${body ? ' ' + body.split('\n')[0] : ''}`).slice(0, 160);
 
 async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): Promise<void> {
   // Meta can deliver the same message twice: handle each once.
@@ -429,7 +430,7 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
       SUM(lead) AS leads, COUNT(*) AS total FROM contacts`).first();
     return json({ rows: rows.results, counts, now: now() });
   }
-  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode)?$/.exec(p);
+  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode|\/file)?$/.exec(p);
   if (!m) return json({ error: 'Not found' }, 404);
   const phone = m[1];
   const c = await getContact(env, phone);
@@ -440,6 +441,22 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     return json({ contact: c, messages: msgs.results.reverse(), now: now() });
   }
   if (req.method !== 'POST' || req.headers.get('x-hv') !== '1') return json({ error: 'Bad request' }, 400);
+  if (m[2] === '/file') {
+    const fd = await req.formData().catch(() => null);
+    const file = fd?.get('file');
+    if (!file || typeof file === 'string') return json({ error: 'Choose a file first' }, 400);
+    const last = await env.DB.prepare('SELECT last_in_at FROM contacts WHERE phone = ?').bind(phone).first<{ last_in_at: number }>();
+    if (now() - (last?.last_in_at ?? 0) > 24 * 3600_000) return json({ error: "WhatsApp only allows replies within 24 hours of the customer's last message." }, 409);
+    const caption = String(fd!.get('caption') ?? '').trim();
+    const r = await sendFile(env, phone, file as File, caption);
+    if (!r.ok && !r.mediaId) return json({ error: r.error }, 400);
+    const kind = r.kind === 'audio' ? 'audio' : r.kind ?? 'document';
+    const body = kind === 'document' ? [(file as File).name || 'Document', caption].filter(Boolean).join('\n') : caption;
+    await logMessage(env, phone, 'out', 'team', kind, body, { media: r.mediaId, wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
+    if (!r.ok) return json({ error: `Not sent: ${r.error}` }, 502);
+    await patchContact(env, phone, { ...teamReplied(now()), unread: 0 });
+    return json({ ok: true });
+  }
   const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string };
   if (m[2] === '/send') {
     const text = (body.text ?? '').trim();

@@ -102,6 +102,21 @@ main.inbox-main{padding:22px 26px}
 .qr button:hover{background:#f4efe6}
 .qr button b{display:block;font:600 14px 'DM Sans'}
 .qr button span{display:block;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b video{display:block;max-width:100%;max-height:320px;border-radius:9px;margin:-2px -4px 6px;background:#000}
+.b audio{display:block;width:260px;max-width:100%;height:40px;margin:2px 0 4px}
+.b img.stk{width:130px;max-height:130px;object-fit:contain;margin:0;background:none}
+.b .file{gap:10px;min-width:220px;color:var(--ink)}
+.fi{width:36px;height:42px;border-radius:7px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;flex:none;color:var(--bronze)}
+.fi svg{width:20px;height:20px}
+.fn{display:flex;flex-direction:column;min-width:0}
+.fn b{font:600 14px 'DM Sans';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.fn small{font-size:12px;color:var(--mute);margin-top:1px}
+.ap{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);background:var(--white);border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 40px rgba(10,42,47,.18);padding:10px;display:none;align-items:center;gap:12px;z-index:14}
+.ap.on{display:flex}
+.ap img{width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none}
+.ap .fn{flex:1}
+.ap .bar{height:4px;border-radius:4px;background:#eee8dc;margin-top:6px;overflow:hidden}
+.ap .bar i{display:block;height:100%;width:0;background:var(--green);transition:width .2s}
 .closed{padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);font-size:13.5px;color:var(--mute);text-align:center}
 @media(max-width:1000px){
   main.inbox-main{padding:0}
@@ -144,6 +159,8 @@ var I={
  bot:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01"/></svg>',
  chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/></svg>',
  tick:'<svg viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6l3 3 6-7"/></svg>',
+ clip:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>',
+ doc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/></svg>',
  ticks:'<svg viewBox="0 0 18 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6l3 3 6-7M7 8l1.5 1.5 7-7.5"/></svg>'
 };
 var COLORS=['#0A2A2F','#B07A45','#2f6f62','#7a4f8c','#3a5d9c','#a2533b','#4f6b2f'];
@@ -216,8 +233,15 @@ function setMode(m){api('chat/'+st.c+'/mode',{mode:m}).then(function(){toast({bo
 function bubble(m){
   var body=m.body||'',btns='';var bm=/\n\[([^\]]*)\]$/.exec(body);if(bm){body=body.slice(0,bm.index);btns='<div class="btns">'+bm[1].split(' | ').map(function(t){return '<span>'+e(t)+'</span>';}).join('')+'</div>';}
   var cls=m.dir==='in'?'in':'out '+m.by,lbl=m.by==='bot'?'<div class="lbl">'+I.bot+'Bot</div>':m.by==='team'?'<div class="lbl">You</div>':'';
-  var media='';if(m.media_id){media=m.kind==='image'?'<a href="/Ctrl/media/'+e(m.media_id)+'" target="_blank"><img loading="lazy" src="/Ctrl/media/'+e(m.media_id)+'" alt="Photo"></a>':'<a class="file" href="/Ctrl/media/'+e(m.media_id)+'" target="_blank">📎 Open '+e(m.kind)+'</a>';}
-  else if(m.kind!=='text'&&m.kind!=='button'&&m.kind!=='buttons'&&m.dir==='in')media='<div class="file">'+e(m.kind)+'</div>';
+  var media='',src=m.media_id?'/Ctrl/media/'+encodeURIComponent(m.media_id):'';
+  if(m.kind==='document'){var lines=body.split('\n');var fname=lines.shift()||'Document';body=lines.join('\n');
+    media='<a class="file" '+(src?'href="'+src+'" target="_blank"':'')+'><span class="fi">'+I.doc+'</span><span class="fn"><b>'+e(fname)+'</b><small>'+e((fname.split('.').pop()||'file').toUpperCase())+(src?' · Open':'')+'</small></span></a>';}
+  else if(src&&m.kind==='image')media='<a href="'+src+'" target="_blank"><img loading="lazy" src="'+src+'" alt="Photo" onerror="this.parentNode.outerHTML=\'<div class=&quot;file&quot;><span class=&quot;fn&quot;><b>📷 Photo</b><small>No longer available on WhatsApp</small></span></div>\'"></a>';
+  else if(src&&m.kind==='sticker')media='<img class="stk" loading="lazy" src="'+src+'" alt="Sticker">';
+  else if(src&&m.kind==='video')media='<video controls preload="metadata" src="'+src+'"></video>';
+  else if(src&&(m.kind==='voice note'||m.kind==='audio'))media='<audio controls preload="none" src="'+src+'"></audio>';
+  else if(m.kind==='location')media='<div class="file"><span class="fi">📍</span><span class="fn"><b>Location</b></span></div>';
+  else if(m.kind!=='text'&&m.kind!=='button'&&m.kind!=='buttons'&&m.dir==='in')media='<div class="file"><span class="fn"><b>'+e(m.kind)+'</b></span></div>';
   var tick=m.dir==='out'?(m.status==='read'?'<span class="read">'+I.ticks+'</span>':m.status==='delivered'?I.ticks:m.status==='sent'?I.tick:''):'';
   var fail=m.status&&m.status.indexOf('failed')===0?'<span class="fail">Not delivered: '+e(m.status.slice(8))+'</span>':'';
   return '<div class="b '+cls+'">'+lbl+media+fmt(body)+btns+fail+'<span class="meta">'+tz(m.created_at,{hour:'2-digit',minute:'2-digit'})+tick+'</span></div>';
@@ -237,15 +261,37 @@ function foot(j){
   if(!open){f.innerHTML='<div class="closed">WhatsApp only allows replies within 24 hours of the customer’s last message. <a href="https://wa.me/'+e(j.contact.phone)+'">Message them from your phone</a> instead.</div>';return;}
   if($('#ta'))return;
   f.innerHTML='<div class="comp"><div class="qr" id="qr"><h6>Quick replies</h6>'+QUICK.map(function(q,i){return '<button data-i="'+i+'"><b>'+e(q[0])+'</b><span>'+e(q[1].split('\n')[0])+'</span></button>';}).join('')+'</div>'+
-   '<div class="field"><button class="qb" id="qb" title="Quick replies">'+I.bolt+'</button><textarea id="ta" rows="1" placeholder="Type a message"></textarea></div><button class="send" id="send" disabled title="Send">'+I.send+'</button></div>';
-  var ta=$('#ta'),send=$('#send');
-  function grow(){ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,140)+'px';send.disabled=!ta.value.trim();}
+   '<div class="ap" id="ap"></div><input type="file" id="fileIn" hidden accept="image/jpeg,image/png,video/mp4,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip">'+
+   '<div class="field"><button class="qb" id="qb" title="Quick replies">'+I.bolt+'</button><textarea id="ta" rows="1" placeholder="Type a message"></textarea><button class="qb" id="clip" title="Attach a photo or file">'+I.clip+'</button></div><button class="send" id="send" disabled title="Send">'+I.send+'</button></div>';
+  var ta=$('#ta'),send=$('#send'),fileIn=$('#fileIn'),ap=$('#ap'),file=null;
+  function grow(){ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,140)+'px';send.disabled=!ta.value.trim()&&!file;}
+  function size(n){return n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';}
+  function showFile(){
+    if(!file){ap.classList.remove('on');ap.innerHTML='';ta.placeholder='Type a message';grow();return;}
+    var isImg=/^image\//.test(file.type),thumb=isImg?'<img src="'+URL.createObjectURL(file)+'" alt="">':'<span class="fi">'+I.doc+'</span>';
+    ap.innerHTML=thumb+'<div class="fn"><b>'+e(file.name)+'</b><small>'+e(size(file.size))+'</small><div class="bar"><i id="pbar"></i></div></div><button class="icon-btn" id="unfile" title="Remove">✕</button>';
+    ap.classList.add('on');ta.placeholder=/^audio\//.test(file.type)?'Audio is sent without a caption':'Add a caption (optional)';
+    $('#unfile').onclick=function(){file=null;fileIn.value='';showFile();};grow();ta.focus();
+  }
+  $('#clip').onclick=function(){fileIn.click();};
+  fileIn.onchange=function(){file=fileIn.files&&fileIn.files[0]||null;showFile();};
   ta.oninput=grow;
   ta.onkeydown=function(ev){if(ev.key==='Enter'&&!ev.shiftKey&&window.matchMedia('(min-width:1001px)').matches){ev.preventDefault();doSend();}};
   $('#qb').onclick=function(ev){ev.stopPropagation();$('#qr').classList.toggle('on');this.classList.toggle('on');};
   [].forEach.call($('#qr').querySelectorAll('button'),function(b){b.onclick=function(){ta.value=QUICK[+b.getAttribute('data-i')][1];grow();ta.focus();};});
+  function sendFile(){
+    var fd=new FormData();fd.append('file',file);fd.append('caption',ta.value.trim());
+    var x=new XMLHttpRequest();x.open('POST','/Ctrl/api/chat/'+st.c+'/file');x.setRequestHeader('X-Hv','1');
+    x.upload.onprogress=function(ev){var b=$('#pbar');if(b&&ev.lengthComputable)b.style.width=Math.round(ev.loaded/ev.total*100)+'%';};
+    x.onload=function(){var j={};try{j=JSON.parse(x.responseText);}catch(_){}
+      if(x.status===401){location.href='/Ctrl/login';return;}
+      if(x.status>=400){toast(j.error||'Could not send the file',true);grow();return;}
+      file=null;fileIn.value='';ta.value='';showFile();loadChat(false).then(function(){var b=$('#msgs');b.scrollTop=b.scrollHeight;loadList();});};
+    x.onerror=function(){toast('Upload failed. Check your connection.',true);grow();};
+    x.send(fd);
+  }
   send.onclick=doSend;
-  function doSend(){var t=ta.value.trim();if(!t)return;send.disabled=true;api('chat/'+st.c+'/send',{text:t}).then(function(){ta.value='';grow();return loadChat(false);}).then(function(){var b=$('#msgs');b.scrollTop=b.scrollHeight;loadList();}).catch(function(x){toast(x.message,true);grow();});}
+  function doSend(){if(file){send.disabled=true;sendFile();return;}var t=ta.value.trim();if(!t)return;send.disabled=true;api('chat/'+st.c+'/send',{text:t}).then(function(){ta.value='';grow();return loadChat(false);}).then(function(){var b=$('#msgs');b.scrollTop=b.scrollHeight;loadList();}).catch(function(x){toast(x.message,true);grow();});}
 }
 
 go(st.c,false);loadList();setInterval(loadList,7000);
