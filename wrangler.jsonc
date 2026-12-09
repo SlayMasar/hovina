@@ -23,7 +23,9 @@
     "BOT_NUMBER": "263787576767",
     // Who may open the inbox (they send "login" to the bot) and who gets lead alerts.
     "OWNER_PHONES": "263787975757",
-    "AI_DAILY_LIMIT": "500"
+    "AI_DAILY_LIMIT": "500",
+    // WhatsApp Flow "hovina_bot_jobs" (published on the Hovina WhatsApp account): tick boxes for what a bot should do.
+    "BOT_JOBS_FLOW_ID": "1128783550142985"
   }
   // Secrets (set in Cloudflare, never here): WHATSAPP_TOKEN, VERIFY_TOKEN, APP_SECRET (optional).
 }

@@ -27,5 +27,6 @@ export interface Env {
   WHATSAPP_DRY_RUN?: string;   // tests: log instead of sending
   AI?: Ai;                     // Workers AI binding
   AI_DAILY_LIMIT?: string;     // most AI replies per day (default 500)
+  BOT_JOBS_FLOW_ID?: string;   // the published WhatsApp Flow with the 'what should the bot do' tick boxes
   AI_OFF?: string;             // '1' turns the AI off (the keyword rules still answer)
 }

@@ -34,7 +34,7 @@ interface WaMessage {
   from: string; id: string; timestamp: string; type: string;
   text?: { body: string };
   button?: { text: string; payload?: string };
-  interactive?: { type: string; button_reply?: { id: string; title: string }; list_reply?: { id: string; title: string } };
+  interactive?: { type: string; button_reply?: { id: string; title: string }; list_reply?: { id: string; title: string }; nfm_reply?: { response_json?: string } };
   image?: { id: string; caption?: string }; document?: { id: string; caption?: string; filename?: string };
   audio?: { id: string }; video?: { id: string; caption?: string }; sticker?: { id: string };
   location?: { latitude: number; longitude: number; name?: string; address?: string };
@@ -68,11 +68,18 @@ async function webhook(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   return new Response('ok');
 }
 
-function describe(m: WaMessage): { kind: string; text: string; buttonId?: string; media?: string } {
+function describe(m: WaMessage): { kind: string; text: string; buttonId?: string; media?: string; flow?: { jobs?: string[]; other?: string } } {
   switch (m.type) {
     case 'text': return { kind: 'text', text: m.text?.body ?? '' };
     case 'button': return { kind: 'button', text: m.button?.text ?? '', buttonId: m.button?.payload };
     case 'interactive': {
+      if (m.interactive?.type === 'nfm_reply') {
+        // The tick-box form was sent: its answers come back as JSON.
+        let flow: { jobs?: string[]; other?: string } = {};
+        try { flow = JSON.parse(m.interactive.nfm_reply?.response_json ?? '{}'); } catch { /* keep empty */ }
+        const jobs = Array.isArray(flow.jobs) ? flow.jobs.map(String) : [];
+        return { kind: 'button', text: `📝 Form sent: ${jobs.length} chosen${flow.other ? ` · ${String(flow.other).slice(0, 80)}` : ''}`, flow: { jobs, other: flow.other ? String(flow.other) : '' } };
+      }
       const r = m.interactive?.button_reply ?? m.interactive?.list_reply;
       return { kind: 'button', text: r?.title ?? '', buttonId: r?.id };
     }
@@ -148,14 +155,14 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
   await markRead(env, m.id);
 
   const c = (await getContact(env, phone))!;
-  const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null };
+  const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null, flow: d.flow ?? null };
   let decision = decide(c, incoming, t);
   // Nothing specific in the rules: let the AI understand it (small talk, Shona, other wording), within the caps.
   if (decision.askAi) decision = aiDecision(c, await askAi(env, phone, d.text, c.name), t, decision);
   if (Object.keys(decision.patch).length) await patchContact(env, phone, decision.patch as Record<string, unknown>);
   for (const reply of decision.replies) {
     const r = await sendReply(env, phone, reply);
-    const shown = reply.type === 'text' ? reply.body : `${reply.body}\n[${(reply.type === 'list' ? reply.rows : reply.buttons).map((b) => b.title).join(' | ')}]`;
+    const shown = reply.type === 'text' ? reply.body : reply.type === 'flow' ? `${reply.body}\n[📝 ${reply.cta}]` : `${reply.body}\n[${(reply.type === 'list' ? reply.rows : reply.buttons).map((b) => b.title).join(' | ')}]`;
     await logMessage(env, phone, 'out', 'bot', reply.type === 'text' ? 'text' : 'buttons', shown, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
   }
   if (decision.alert) await alertTeam(env, req, phone, c, decision.alert, d, decision.summary);

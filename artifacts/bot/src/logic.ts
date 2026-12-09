@@ -36,12 +36,14 @@ export interface Incoming {
   text: string;               // the text, or the button title
   buttonId?: string;          // id of a tapped reply button
   referral?: { headline?: string; source_url?: string; source_type?: string } | null; // set when they came from a Click-to-WhatsApp ad
+  flow?: { jobs?: string[]; other?: string } | null;  // answers from the "what should the bot do" form (tick boxes)
 }
 
 export type Reply =
   | { type: 'text'; body: string }
   | { type: 'buttons'; body: string; buttons: { id: string; title: string }[] }
-  | { type: 'list'; body: string; button: string; rows: { id: string; title: string; description?: string }[] };
+  | { type: 'list'; body: string; button: string; rows: { id: string; title: string; description?: string }[] }
+  | { type: 'flow'; body: string; cta: string; flow: 'bot_jobs'; screen: string };
 
 export interface Decision {
   replies: Reply[];
@@ -209,10 +211,19 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
   if (c.intake_step === 'business') {
     if (m.kind !== 'text') return finishIntake(c, now);                       // a photo or voice note: let a person look
     const business = (m.text || '').trim().slice(0, 500);
-    return { replies: [jobsList(c, true)], patch: { intake_step: 'wants', intake_business: business, intake_at: now }, why: 'intake: wants?' };
+    return {
+      replies: [{ type: 'flow', body: 'Great, thanks! What should the bot do for you? Tap below and tick everything that applies.', cta: 'Choose', flow: 'bot_jobs', screen: 'JOBS' }],
+      patch: { intake_step: 'wants', intake_business: business, intake_at: now },
+      why: 'intake: wants?',
+    };
   }
   if (c.intake_step === 'wants' || c.intake_step === 'wants_text') {
     const wants = wantsOf(c);
+    if (m.flow) {
+      const picked = (m.flow.jobs ?? []).map((id) => BOT_JOBS.find((j) => j.id === `want_${id}`)?.title).filter((x): x is string => !!x);
+      const other = (m.flow.other ?? '').trim().slice(0, 300);
+      return finishIntake(c, now, { intake_wants: JSON.stringify([...new Set([...wants, ...picked, ...(other ? [other] : [])])]) });
+    }
     const job = BOT_JOBS.find((j) => j.id === m.buttonId);
     if (job && job.id === 'want_other') return { replies: [{ type: 'text', body: 'Sure! Type what you would like the bot to do.' }], patch: { intake_step: 'wants_text', intake_at: now }, why: 'intake: other?' };
     if (job) {
@@ -225,7 +236,7 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
         why: 'intake: more?',
       };
     }
-    if (m.buttonId === 'want_more') return { replies: [jobsList(c, false)], patch: { intake_at: now }, why: 'intake: wants?' };
+    if (m.buttonId === 'want_more') return { replies: [jobsList(c, false)], patch: { intake_at: now }, why: 'intake: wants?' };  // older single-choice list
     if (m.buttonId === 'want_done') return finishIntake(c, now);
     if (m.kind === 'text' && t) return finishIntake(c, now, { intake_wants: JSON.stringify([...wants, (m.text || '').trim().slice(0, 300)]) });
     return finishIntake(c, now);

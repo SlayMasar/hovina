@@ -26,6 +26,21 @@ export function sendReply(env: Env, to: string, reply: Reply): Promise<SendResul
   if (reply.type === 'text') {
     return post(env, { messaging_product: 'whatsapp', to, type: 'text', text: { body: reply.body, preview_url: true } });
   }
+  if (reply.type === 'flow') {
+    // A WhatsApp Flow (a small form inside WhatsApp), here the tick boxes for "what should the bot do".
+    const flowId = env.BOT_JOBS_FLOW_ID;
+    if (!flowId) return Promise.resolve({ ok: false, error: 'BOT_JOBS_FLOW_ID is not set' });
+    return post(env, {
+      messaging_product: 'whatsapp',
+      to,
+      type: 'interactive',
+      interactive: {
+        type: 'flow',
+        body: { text: reply.body.slice(0, 1024) },
+        action: { name: 'flow', parameters: { flow_message_version: '3', flow_token: `bot_jobs_${to}_${Date.now()}`, flow_id: flowId, flow_cta: reply.cta.slice(0, 20), flow_action: 'navigate', flow_action_payload: { screen: reply.screen } } },
+      },
+    });
+  }
   if (reply.type === 'list') {
     return post(env, {
       messaging_product: 'whatsapp',

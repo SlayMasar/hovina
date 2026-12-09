@@ -83,7 +83,11 @@ d = decide(c, text('BOT'), T0);
 eq('"BOT" starts the questions: what kind of business (open, no buttons)', [d.why, d.replies[0].type, d.patch.intake_step, d.patch.source, d.alert], ['intake: business?', 'text', 'business', 'ad: Text BOT', undefined]);
 c = apply(c, d.patch);
 d = decide(c, text('I run a salon in Avondale, 3 chairs, lots of bookings on WhatsApp'), T0 + 60_000);
-eq('their answer is saved; then the list of things a bot can do', [d.why, d.replies[0].type, d.replies[0].type === 'list' && d.replies[0].rows.length, d.patch.intake_business?.startsWith('I run a salon')], ['intake: wants?', 'list', 10, true]);
+eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.replies[0].type, d.patch.intake_business?.startsWith('I run a salon')], ['intake: wants?', 'flow', true]);
+{
+  const f = decide(apply(c, d.patch), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['bookings', 'pay', 'updates'], other: 'Remind clients a day before' } }, T0 + 80_000);
+  eq('the form answers: all ticked items + their note, thank-you, lead summary', [f.why, f.summary?.includes('Bookings, Take payments, Updates & promos, Remind clients a day before'), f.replies[0].type === 'text' && f.replies[0].body], ['intake done', true, 'Thanks! Someone from Hovina will reply right here shortly 🙌']);
+}
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: 'Bookings', buttonId: 'want_bookings' }, T0 + 90_000);
 eq('picking one: "Add another / That\'s all"', [d.why, d.replies[0].type === 'buttons' && d.replies[0].buttons.map((b) => b.id)], ['intake: more?', ['want_more', 'want_done']]);
