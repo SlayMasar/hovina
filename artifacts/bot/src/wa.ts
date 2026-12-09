@@ -74,3 +74,40 @@ export async function validSignature(env: Env, raw: string, header: string | nul
   for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ want.charCodeAt(i);
   return diff === 0;
 }
+
+/** What WhatsApp accepts from us, by kind (Meta's limits). */
+export const MEDIA_RULES: { kind: 'image' | 'video' | 'audio' | 'document'; max: number; types: RegExp }[] = [
+  { kind: 'image', max: 5 * 1024 * 1024, types: /^image\/(jpeg|png)$/ },
+  { kind: 'video', max: 16 * 1024 * 1024, types: /^video\/(mp4|3gpp)$/ },
+  { kind: 'audio', max: 16 * 1024 * 1024, types: /^audio\/(aac|mp4|mpeg|amr|ogg)$/ },
+  { kind: 'document', max: 100 * 1024 * 1024, types: /^(application|text)\// },
+];
+
+export function mediaKind(mime: string): (typeof MEDIA_RULES)[number] | null {
+  return MEDIA_RULES.find((r) => r.types.test(mime)) ?? null;
+}
+
+/** Upload a file to WhatsApp, then send it. Returns the message id and the media id (to show it in the inbox). */
+export async function sendFile(env: Env, to: string, file: File, caption: string): Promise<SendResult & { mediaId?: string; kind?: string }> {
+  const rule = mediaKind(file.type);
+  if (!rule) return { ok: false, error: 'WhatsApp can’t send that kind of file. Use a photo (JPG/PNG), MP4 video, audio, PDF or Office document.' };
+  if (file.size > rule.max) return { ok: false, error: `That ${rule.kind} is too big for WhatsApp (max ${Math.round(rule.max / 1048576)} MB).` };
+  let mediaId: string;
+  if (env.WHATSAPP_DRY_RUN) mediaId = 'dry-media-' + crypto.randomUUID();
+  else {
+    if (!env.WHATSAPP_TOKEN) return { ok: false, error: 'WHATSAPP_TOKEN is not set on the Worker' };
+    const fd = new FormData();
+    fd.append('messaging_product', 'whatsapp');
+    fd.append('type', file.type);
+    fd.append('file', file, file.name || 'file');
+    const r = await fetch(`${API}/${env.PHONE_NUMBER_ID}/media`, { method: 'POST', headers: { Authorization: `Bearer ${env.WHATSAPP_TOKEN}` }, body: fd });
+    const j = (await r.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+    if (!r.ok || !j.id) return { ok: false, error: j.error?.message ?? `Upload failed (HTTP ${r.status})` };
+    mediaId = j.id;
+  }
+  const media: Record<string, string> = { id: mediaId };
+  if (caption && rule.kind !== 'audio') media.caption = caption.slice(0, 1024);
+  if (rule.kind === 'document') media.filename = (file.name || 'document').slice(0, 240);
+  const sent = await post(env, { messaging_product: 'whatsapp', to, type: rule.kind, [rule.kind]: media });
+  return { ...sent, mediaId, kind: rule.kind };
+}
