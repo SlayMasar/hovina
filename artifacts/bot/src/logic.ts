@@ -29,6 +29,8 @@ export interface Contact {
   intake_at?: number;
   intake_business?: string | null;
   intake_wants?: string | null;
+  intake_plan?: string | null;
+  intake_chosen?: string | null;
 }
 
 export interface Incoming {
@@ -43,7 +45,9 @@ export type Reply =
   | { type: 'text'; body: string }
   | { type: 'buttons'; body: string; buttons: { id: string; title: string }[] }
   | { type: 'list'; body: string; button: string; rows: { id: string; title: string; description?: string }[] }
-  | { type: 'flow'; body: string; cta: string; flow: 'bot_jobs'; screen: string };
+  | { type: 'flow'; body: string; cta: string; flow: 'bot_jobs'; screen: string }
+  | { type: 'card'; image: string; body: string; buttons: { id: string; title: string }[] }   // a photo with reply buttons under it
+  | { type: 'video'; link: string; caption: string };
 
 export interface Decision {
   replies: Reply[];
@@ -72,7 +76,7 @@ const PRICES =
 const BOTS =
   '🤖 *WhatsApp bots*\n\n' +
   'A bot on your own WhatsApp number that answers customers 24/7, takes orders and bookings, gets you paid with EcoCash, card or cash, and hands over to you when a customer needs a person. You see every chat and sale in your own admin page.\n\n' +
-  'Every bot is built for the business, so the price depends on what it needs to do.';
+  'Plans start at *$100 setup + $20/month*. Tap "Get a quote" and we\'ll suggest the right one for you.';
 
 const APPS = '🧩 *Web apps & systems*\n\nPortals, dashboards, management systems and automation, built around how you work. These are priced on what you need.';
 
@@ -157,19 +161,81 @@ const START: Record<string, { interest: string; ask: string }> = {
 
 // ---------- "Text BOT": two questions, then the team ----------
 
-/** Everything a bot can do (a WhatsApp list: at most 10 rows, titles up to 24 characters). */
-export const BOT_JOBS: { id: string; title: string; description: string }[] = [
-  { id: 'want_faq', title: 'Answer questions', description: 'Prices, hours, location and FAQs, any time' },
-  { id: 'want_orders', title: 'Take orders', description: 'Menu or catalogue, cart, delivery or collection' },
-  { id: 'want_pay', title: 'Take payments', description: 'EcoCash, card or cash, with receipts' },
-  { id: 'want_bookings', title: 'Bookings', description: 'Appointments, time slots and reminders' },
-  { id: 'want_updates', title: 'Updates & promos', description: 'Order ready, reminders, broadcasts to customers' },
-  { id: 'want_leads', title: 'Collect enquiries', description: 'Names, numbers and what each person needs' },
-  { id: 'want_support', title: 'Customer support', description: 'Tracking, complaints, hand over to staff' },
-  { id: 'want_quotes', title: 'Quotes & invoices', description: 'Send prices, quotes and invoices on WhatsApp' },
-  { id: 'want_forms', title: 'Forms & sign-ups', description: 'Registrations, applications, surveys' },
-  { id: 'want_other', title: 'Something else', description: 'Type what you have in mind' },
+/** What the bot can do, in the order of our plans (the tick boxes in the form; titles up to 24 characters). */
+export const BOT_JOBS: { id: string; title: string; description: string; plan: PlanId }[] = [
+  { id: 'want_catalogue', title: 'Show products & prices', description: 'Photo catalogue, hours and location', plan: 'assistant' },
+  { id: 'want_faq', title: 'Auto-answer FAQs', description: 'Smart replies to the questions you get daily', plan: 'assistant' },
+  { id: 'want_team', title: 'Staff share one WhatsApp', description: 'Team inbox, assign chats, internal notes', plan: 'assistant' },
+  { id: 'want_organise', title: 'Organise chats & leads', description: 'Labels, customer list, lead tracking', plan: 'assistant' },
+  { id: 'want_orders', title: 'Take orders', description: 'Cart and checkout inside WhatsApp', plan: 'sales' },
+  { id: 'want_pay', title: 'Take payments', description: 'EcoCash, card or cash, with confirmations', plan: 'sales' },
+  { id: 'want_fulfil', title: 'Order fulfilment', description: 'Delivery or pickup, order status updates', plan: 'sales' },
+  { id: 'want_stock', title: 'Track stock & sales', description: 'Inventory, sales records and reports', plan: 'sales' },
+  { id: 'want_ai', title: 'Understand any message', description: 'AI that understands any wording, English & Shona', plan: 'ai' },
+  { id: 'want_docs', title: 'Answer from my documents', description: 'Learns your price lists, policies, menus', plan: 'ai' },
+  { id: 'want_followups', title: 'Smart follow-ups', description: 'Unfinished orders, quotes, rebooking', plan: 'ai' },
+  { id: 'want_bookings', title: 'Book appointments', description: 'AI-assisted scheduling and reminders', plan: 'ai' },
+  { id: 'want_branches', title: 'Several numbers/branches', description: 'Departments, branches, many numbers', plan: 'enterprise' },
+  { id: 'want_systems', title: 'Connect to my systems', description: 'ERP, CRM, databases, custom workflows', plan: 'enterprise' },
+  { id: 'want_other', title: 'Something else', description: 'Type what you have in mind', plan: 'assistant' },
 ];
+
+export type PlanId = 'assistant' | 'sales' | 'ai' | 'enterprise';
+const SITE = 'https://hovina.co.zw';
+/** The four plans (the same as the price flyer). The card photo is that plan's part of the full flyer. */
+export const PLANS: { id: PlanId; name: string; price: string; short: string; body: string }[] = [
+  { id: 'assistant', name: 'WhatsApp Assistant', price: '$100 setup + $20/month', short: 'Catalogue, smart replies, team inbox',
+    body: 'Run your WhatsApp like a real business: a photo catalogue, smart replies that answer your FAQs from trigger words, and one team inbox where your staff share the chats.' },
+  { id: 'sales', name: 'Sales Bot', price: '$200 setup + $30/month', short: 'Checkout, EcoCash & card, fulfilment',
+    body: 'Everything in WhatsApp Assistant, plus a cart and checkout: customers order and pay with EcoCash, card or cash without leaving WhatsApp, and you track orders, stock and sales.' },
+  { id: 'ai', name: 'AI Bot', price: '$400 setup + $50/month', short: 'Understands any wording, learns your docs',
+    body: 'Everything in Sales Bot, now with AI: it understands any wording in English and Shona, answers from your own documents, recommends products and follows up for you.' },
+  { id: 'enterprise', name: 'Enterprise Bot', price: "Let's talk", short: 'Custom, many branches, your systems',
+    body: 'Built around your organisation: several numbers or branches, links to your ERP and CRM, custom AI agents, workflows and dashboards.' },
+];
+const RANK: PlanId[] = ['assistant', 'sales', 'ai', 'enterprise'];
+const planOf = (id?: string | null) => PLANS.find((p) => p.id === id);
+
+/** The smallest plan that covers everything they ticked. */
+export function suggestPlan(wants: string[]): PlanId {
+  let best = 0;
+  for (const w of wants) {
+    const job = BOT_JOBS.find((j) => j.title === w);
+    if (job && job.id !== 'want_other') best = Math.max(best, RANK.indexOf(job.plan));
+  }
+  return RANK[best];
+}
+
+function plansList(body: string): Reply {
+  return {
+    type: 'list', body, button: 'See plans',
+    rows: [...PLANS.map((p) => ({ id: `plan_${p.id}`, title: p.name, description: `${p.price} · ${p.short}` })), { id: 'human', title: '🙋 Talk to a person', description: 'Ask us anything first' }],
+  };
+}
+
+function planCard(p: (typeof PLANS)[number]): Reply {
+  const buttons = [{ id: `choose_${p.id}`, title: '✅ Choose this plan' }];
+  if (p.id === 'sales') buttons.push({ id: 'example_sales', title: '🎬 See an example' });
+  buttons.push({ id: 'plans_list', title: '📋 Other plans' });
+  return { type: 'card', image: `${SITE}/bot-plans/${p.id}.jpg`, body: `*${p.name}*\n${p.price}\n\n${p.body}`, buttons };
+}
+
+/** After the tick boxes: suggest a plan and show the plans catalogue. The team gets the lead now. */
+function showPlans(c: Contact, now: number, wants: string[]): Decision {
+  const plan = planOf(suggestPlan(wants))!;
+  const done = { ...c, intake_wants: JSON.stringify(wants), intake_plan: plan.id };
+  return {
+    replies: [
+      { type: 'text', body: `Thanks! From what you ticked, we'd suggest the *${plan.name}*: ${plan.price}.` },
+      plansList('Here are all our plans. Tap one to see everything it includes.'),
+    ],
+    patch: { intake_step: 'plans', intake_wants: JSON.stringify(wants), intake_plan: plan.id, intake_at: now, lead: 1 },
+    alert: 'new lead',
+    summary: intakeSummary(done),
+    why: 'intake: plans',
+  };
+}
+
 const BOT_TRIGGER = /^(bot|bots|whatsapp bot|i want a bot|a bot|chatbot)[.!]*$/;
 const INTAKE_HOURS = 24;
 
@@ -188,15 +254,18 @@ function jobsList(c: Contact, first: boolean): Reply {
 
 export function intakeSummary(c: Contact): string {
   const wants = wantsOf(c);
-  return `🤖 Bot lead${c.name ? ': ' + c.name : ''}\n🏪 ${c.intake_business || 'Business not given'}\n✅ Wants: ${wants.length ? wants.join(', ') : 'not chosen yet'}${c.source ? '\n📣 From: ' + c.source : ''}`;
+  const plan = planOf(c.intake_plan), chosen = planOf(c.intake_chosen);
+  return `🤖 Bot lead${c.name ? ': ' + c.name : ''}\n🏪 ${c.intake_business || 'Business not given'}\n✅ Wants: ${wants.length ? wants.join(', ') : 'not chosen yet'}` +
+    (chosen ? `\n📦 Chose: ${chosen.name} (${chosen.price})` : plan ? `\n💡 Suggested: ${plan.name} (${plan.price})` : '') +
+    (c.source ? '\n📣 From: ' + c.source : '');
 }
 
-function finishIntake(c: Contact, now: number, extra: Partial<Contact> = {}): Decision {
+function finishIntake(c: Contact, now: number, extra: Partial<Contact> = {}, body = ACK, alert = 'new lead'): Decision {
   const done = { ...c, ...extra };
   return {
-    replies: [{ type: 'text', body: ACK }],
+    replies: [{ type: 'text', body }],
     patch: { ...extra, intake_step: null, mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now },
-    alert: 'new lead',
+    alert,
     summary: intakeSummary(done),
     why: 'intake done',
   };
@@ -229,14 +298,14 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
     if (m.flow) {
       const picked = (m.flow.jobs ?? []).map((id) => BOT_JOBS.find((j) => j.id === `want_${id}`)?.title).filter((x): x is string => !!x);
       const other = (m.flow.other ?? '').trim().slice(0, 300);
-      return finishIntake(c, now, { intake_wants: JSON.stringify([...new Set([...wants, ...picked, ...(other ? [other] : [])])]) });
+      return showPlans(c, now, [...new Set([...wants, ...picked, ...(other ? [other] : [])])]);
     }
     const job = BOT_JOBS.find((j) => j.id === m.buttonId);
     if (job && job.id === 'want_other') return { replies: [{ type: 'text', body: 'Sure! Type what you would like the bot to do.' }], patch: { intake_step: 'wants_text', intake_at: now }, why: 'intake: other?' };
     if (job) {
       const next = [...new Set([...wants, job.title])];
       const left = BOT_JOBS.filter((j) => j.id !== 'want_other' && !next.includes(j.title)).length;
-      if (!left) return finishIntake(c, now, { intake_wants: JSON.stringify(next) });
+      if (!left) return showPlans(c, now, next);
       return {
         replies: [{ type: 'buttons', body: `✅ ${next.join(', ')}\n\nAnything else?`, buttons: [{ id: 'want_more', title: '➕ Add another' }, { id: 'want_done', title: "✅ That's all" }] }],
         patch: { intake_wants: JSON.stringify(next), intake_at: now },
@@ -244,9 +313,29 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
       };
     }
     if (m.buttonId === 'want_more') return { replies: [jobsList(c, false)], patch: { intake_at: now }, why: 'intake: wants?' };  // older single-choice list
-    if (m.buttonId === 'want_done') return finishIntake(c, now);
-    if (m.kind === 'text' && t) return finishIntake(c, now, { intake_wants: JSON.stringify([...wants, (m.text || '').trim().slice(0, 300)]) });
+    if (m.buttonId === 'want_done') return showPlans(c, now, wants);
+    if (m.kind === 'text' && t) return showPlans(c, now, [...wants, (m.text || '').trim().slice(0, 300)]);
     return finishIntake(c, now);
+  }
+  if (c.intake_step === 'plans') {
+    const id = m.buttonId ?? '';
+    const p = planOf(id.replace(/^plan_/, ''));
+    if (id.startsWith('plan_') && p) return { replies: [planCard(p)], patch: { intake_at: now }, why: `plans: ${p.id}` };
+    if (id === 'plans_list') return { replies: [plansList('Here are all our plans. Tap one to see everything it includes.')], patch: { intake_at: now }, why: 'plans: list' };
+    if (id === 'example_sales') {
+      return {
+        replies: [
+          { type: 'video', link: `${SITE}/bot-plans/sales-bot-demo.mp4`, caption: 'A Sales Bot in action: a customer browses, picks, pays with EcoCash, and the order lands on the owner\'s phone.' },
+          { type: 'buttons', body: 'Want one like this for your business?', buttons: [{ id: 'choose_sales', title: '✅ Choose this plan' }, { id: 'plans_list', title: '📋 Other plans' }] },
+        ],
+        patch: { intake_at: now }, why: 'plans: example',
+      };
+    }
+    const chosen = planOf(id.replace(/^choose_/, ''));
+    if (id.startsWith('choose_') && chosen) {
+      return finishIntake(c, now, { intake_chosen: chosen.id }, `Great choice! 🙌 You picked the *${chosen.name}*. Someone from Hovina will reply right here shortly to get your build started.`, 'plan chosen');
+    }
+    return finishIntake(c, now);      // a question or anything else: the team takes it from here
   }
   return null;
 }

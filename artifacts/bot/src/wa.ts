@@ -56,12 +56,16 @@ export function sendReply(env: Env, to: string, reply: Reply): Promise<SendResul
       },
     });
   }
+  if (reply.type === 'video') {
+    return post(env, { messaging_product: 'whatsapp', to, type: 'video', video: { link: reply.link, caption: reply.caption.slice(0, 1024) } });
+  }
   return post(env, {
     messaging_product: 'whatsapp',
     to,
     type: 'interactive',
     interactive: {
       type: 'button',
+      ...(reply.type === 'card' ? { header: { type: 'image', image: { link: reply.image } } } : {}),
       body: { text: reply.body.slice(0, 1024) },
       action: { buttons: reply.buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id, title: b.title.slice(0, 20) } })) },
     },
