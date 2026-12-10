@@ -106,6 +106,15 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
   g = decide(p, text('How long does it take to build?'), T0 + 87_000);
   eq('a question while looking at the plans goes to the team', [g.why, g.replies[0].type === 'text' && g.replies[0].body], ['intake done', 'Thanks! Someone from Hovina will reply right here shortly 🙌']);
 }
+{
+  // Universal codes: BOT always starts the flow
+  const mid = apply(fresh(), { intake_step: 'plans', intake_at: T0, intake_wants: '["Sell & take payments"]', intake_plan: 'sales' });
+  eq('BOT in the middle of the plans step starts the questions again (not handed to the team)', [decide(mid, text('bot'), T0 + 60_000).why, decide(mid, text('bot'), T0 + 60_000).patch.intake_plan], ['intake: business?', null]);
+  const handled = apply(fresh(), { mode: 'human', handover_at: T0, last_human_at: T0 + 1000, human_until: T0 + 24 * HOUR });
+  eq('BOT works even while the team is on the chat', decide(handled, text('BOT'), T0 + 5000).why, 'intake: business?');
+  eq('other words while the team is on the chat stay quiet', decide(handled, text('hello'), T0 + 5000).why, 'quiet: team handling');
+  eq('"bot" inside a sentence is not the code', decide(mid, text('how long does a bot take?'), T0 + 60_000).why, 'intake done');
+}
 eq('suggested plan = the smallest that covers every tick', [suggestPlan(['Answer customers 24/7']), suggestPlan(['Answer customers 24/7', 'Sell & take payments']), suggestPlan(['Sell & take payments', 'Understand anything (AI)']), suggestPlan(['Branches & my systems']), suggestPlan(['something typed'])], ['assistant', 'sales', 'ai', 'enterprise', 'assistant']);
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: 'Understand anything (AI)', buttonId: 'want_ai' }, T0 + 90_000);
