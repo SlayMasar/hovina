@@ -112,6 +112,7 @@ eq('typing what it should do finishes with their words', [d.why, d.summary?.incl
 eq('"Something else" asks them to type it', decide(c2, { kind: 'button', text: 'Something else', buttonId: 'want_other' }, T0 + 2000).patch.intake_step, 'wants_text');
 eq('"thanks" during the questions gets nothing', decide(c2, text('thanks'), T0 + 2000).replies.length, 0);
 eq('the WhatsApp-bot ad link also starts the questions', decide(fresh(), text("Hi Hovina, I'd like a WhatsApp bot"), T0).why, 'intake: business?');
+eq('a WhatsApp ad whose post text is about bots starts the questions, whatever the first message says', decide(fresh(), { kind: 'text', text: 'Hello! Can I get more info on this?', referral: { headline: '', body: 'We build WhatsApp bots for businesses', source_type: 'ad' } }, T0).why, 'intake: business?');
 eq('"Get a quote" on the bot answer starts the questions', decide(fresh(), { kind: 'button', text: '✍️ Get a quote', buttonId: 'start_bot' }, T0).why, 'intake: business?');
 
 
