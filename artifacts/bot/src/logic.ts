@@ -202,7 +202,7 @@ function plansCarousel(): Reply {
     type: 'carousel',
     body: 'Swipe to see all our plans 👉',
     cards: PLANS.map((p) => ({
-      image: `${SITE}/bot-plans/cover-${p.id}.jpg`,
+      image: `${SITE}/bot-plans/card-${p.id}.jpg`,
       body: `*${p.name}*\n${p.price}\n${p.short}`,
       buttons: [{ id: `choose_${p.id}`, title: '✅ Choose' }, { id: `plan_${p.id}`, title: '📄 Details' }],
     })),
@@ -213,7 +213,7 @@ function planCard(p: (typeof PLANS)[number]): Reply {
   const buttons = [{ id: `choose_${p.id}`, title: '✅ Choose this plan' }];
   if (p.id === 'sales') buttons.push({ id: 'example_sales', title: '🎬 See an example' });
   buttons.push({ id: 'plans_list', title: '📋 Other plans' });
-  return { type: 'card', image: `${SITE}/bot-plans/${p.id}.jpg`, body: `*${p.name}*\n${p.price}\n\n${p.body}`, buttons };
+  return { type: 'card', image: `${SITE}/bot-plans/plan-${p.id}.jpg`, body: `*${p.name}*\n${p.price}\n\n${p.body}`, buttons };
 }
 
 /** After the tick boxes: suggest a plan and show the plans catalogue. The team gets the lead now. */
