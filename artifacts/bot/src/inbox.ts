@@ -217,7 +217,7 @@ function openChat(){
 }
 var hkey='';
 function header(c){
-  var k=JSON.stringify([c.phone,c.name,c.mode,c.human_until,c.status,c.lead,c.interest,c.source,c.intake_business,c.intake_wants,c.intake_step]);if(k===hkey&&$('#cmenu'))return;hkey=k;
+  var k=JSON.stringify([c.phone,c.name,c.mode,c.human_until,c.status,c.lead,c.interest,c.source,c.intake_business,c.intake_wants,c.intake_step,c.intake_plan,c.intake_chosen]);if(k===hkey&&$('#cmenu'))return;hkey=k;
   var you=c.mode==='human'&&c.human_until>st.now,sub=['+'+c.phone];if(c.lead)sub.push('Lead'+(c.interest&&c.interest!=='other'?' · '+c.interest:''));if(c.source)sub.push(c.source);
   $('#ch').innerHTML='<button class="icon-btn back" id="back" title="Back">'+I.back+'</button>'+av(c)+'<div class="who"><b>'+e(nameOf(c))+'</b><span>'+e(sub.join(' · '))+'</span></div>'+
    '<button class="mode'+(you?' h':'')+'" id="mode" title="'+(you?'Hand back to the bot':'Take over from the bot')+'"><i></i><span class="full">'+(you?'You’re on it':'Bot answering')+'</span><span class="short">'+(you?'You':'Bot')+'</span></button>'+
@@ -232,8 +232,9 @@ function header(c){
   var cp=$('#cmenu [data-copy]');cp.onclick=function(){navigator.clipboard.writeText(cp.getAttribute('data-copy')).then(function(){toast('Number copied');});};
   $('#strip').innerHTML=you?'<div class="strip">The bot is paused until '+e(tz(c.human_until,{weekday:'short',hour:'2-digit',minute:'2-digit'}))+' · <button id="hb">Hand back</button></div>':'';
   if(you)$('#hb').onclick=function(){setMode('bot');};
+  var PLAN_NAMES={assistant:'WhatsApp Assistant',sales:'Sales Bot',ai:'AI Bot',enterprise:'Enterprise Bot'};
   var wants=[];try{wants=JSON.parse(c.intake_wants||'[]');}catch(_){}
-  if(c.intake_business||wants.length||c.intake_step){$('#strip').insertAdjacentHTML('beforeend','<div class="brief"><b>🤖 Bot brief'+(c.intake_step?' · answering now…':'')+'</b>'+(c.intake_business?'<div><span>Business</span>'+e(c.intake_business)+'</div>':'')+(wants.length?'<div><span>Wants</span>'+wants.map(function(w){return '<em>'+e(w)+'</em>';}).join('')+'</div>':'')+'</div>');}
+  if(c.intake_business||wants.length||c.intake_step){$('#strip').insertAdjacentHTML('beforeend','<div class="brief"><b>🤖 Bot brief'+(c.intake_step?' · answering now…':'')+'</b>'+(c.intake_business?'<div><span>Business</span>'+e(c.intake_business)+'</div>':'')+(wants.length?'<div><span>Wants</span>'+wants.map(function(w){return '<em>'+e(w)+'</em>';}).join('')+'</div>':'')+(c.intake_chosen||c.intake_plan?'<div><span>'+(c.intake_chosen?'Chose':'Suggested')+'</span><em>'+e(PLAN_NAMES[c.intake_chosen||c.intake_plan]||'')+'</em></div>':'')+'</div>');}
 }
 document.addEventListener('click',function(){var m=$('#cmenu');if(m)m.classList.remove('on');var q=$('#qr');if(q)q.classList.remove('on');var qb=$('.qb');if(qb)qb.classList.remove('on');});
 function setMode(m){api('chat/'+st.c+'/mode',{mode:m}).then(function(){toast({bot:'The bot is answering again',human:'You’re on it: the bot stays quiet',done:'Marked as done',open:'Reopened'}[m]);loadChat(false);loadList();}).catch(function(x){toast(x.message,true);});}

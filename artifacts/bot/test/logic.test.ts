@@ -1,7 +1,7 @@
 // Run: pnpm --filter @workspace/bot test   (or: node artifacts/bot/test/logic.test.ts)
 // The Hovina bot's rules: when it speaks, when it stays quiet, when it hands over to a person.
 declare const process: { exit(code: number): never };
-import { first, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
+import { first, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -85,20 +85,38 @@ c = apply(c, d.patch);
 d = decide(c, text('I run a salon in Avondale, 3 chairs, lots of bookings on WhatsApp'), T0 + 60_000);
 eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.replies[0].type, d.patch.intake_business?.startsWith('I run a salon')], ['intake: wants?', 'flow', true]);
 {
-  const f = decide(apply(c, d.patch), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['bookings', 'pay', 'updates'], other: 'Remind clients a day before' } }, T0 + 80_000);
-  eq('the form answers: all ticked items + their note, thank-you, lead summary', [f.why, f.summary?.includes('Bookings, Take payments, Updates & promos, Remind clients a day before'), f.replies[0].type === 'text' && f.replies[0].body], ['intake done', true, 'Thanks! Someone from Hovina will reply right here shortly 🙌']);
+  const f = decide(apply(c, d.patch), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['bookings', 'pay', 'fulfil'], other: 'Remind clients a day before' } }, T0 + 80_000);
+  eq('the form answers: a suggested plan + the plans catalogue, and the team gets the lead', [f.why, f.replies[0].type === 'text' && f.replies[0].body.includes('*AI Bot*'), f.replies[1].type === 'list' && f.replies[1].rows.map((r) => r.id), f.alert, f.patch.mode],
+    ['intake: plans', true, ['plan_assistant', 'plan_sales', 'plan_ai', 'plan_enterprise', 'human'], 'new lead', undefined]);
+  eq('the lead summary has everything ticked, their note and the suggestion', [f.summary?.includes('Book appointments, Take payments, Order fulfilment, Remind clients a day before'), f.summary?.includes('Suggested: AI Bot')], [true, true]);
+  let p = apply(apply(c, d.patch), f.patch);
+  let g = decide(p, { kind: 'button', text: 'Sales Bot', buttonId: 'plan_sales' }, T0 + 85_000);
+  eq('tapping a plan: its card (photo + what it includes) with Choose / See an example / Other plans', [g.replies[0].type, g.replies[0].type === 'card' && g.replies[0].image, g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id)],
+    ['card', 'https://hovina.co.zw/bot-plans/sales.jpg', ['choose_sales', 'example_sales', 'plans_list']]);
+  g = decide(p, { kind: 'button', text: 'WhatsApp Assistant', buttonId: 'plan_assistant' }, T0 + 85_000);
+  eq('plans without a demo video have no "See an example"', g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id), ['choose_assistant', 'plans_list']);
+  g = decide(p, { kind: 'button', text: '🎬 See an example', buttonId: 'example_sales' }, T0 + 86_000);
+  eq('"See an example" sends the shop-bot video, then Choose / Other plans', [g.replies[0].type, g.replies[1].type === 'buttons' && g.replies[1].buttons.map((x) => x.id)], ['video', ['choose_sales', 'plans_list']]);
+  eq('"Other plans" shows the catalogue again', decide(p, { kind: 'button', text: '📋 Other plans', buttonId: 'plans_list' }, T0 + 86_000).replies[0].type, 'list');
+  g = decide(p, { kind: 'button', text: '✅ Choose this plan', buttonId: 'choose_sales' }, T0 + 87_000);
+  eq('choosing a plan: thank-you, handed to the team, alert with the plan', [g.replies[0].type === 'text' && g.replies[0].body.startsWith('Great choice!'), g.patch.mode, g.patch.intake_chosen, g.alert, g.summary?.includes('Chose: Sales Bot')], [true, 'human', 'sales', 'plan chosen', true]);
+  g = decide(p, text('How long does it take to build?'), T0 + 87_000);
+  eq('a question while looking at the plans goes to the team', [g.why, g.replies[0].type === 'text' && g.replies[0].body], ['intake done', 'Thanks! Someone from Hovina will reply right here shortly 🙌']);
 }
+eq('suggested plan = the smallest that covers every tick', [suggestPlan(['Show products & prices']), suggestPlan(['Auto-answer FAQs', 'Take payments']), suggestPlan(['Take orders', 'Understand any message']), suggestPlan(['Connect to my systems']), suggestPlan(['something typed'])], ['assistant', 'sales', 'ai', 'enterprise', 'assistant']);
 c = apply(c, d.patch);
-d = decide(c, { kind: 'button', text: 'Bookings', buttonId: 'want_bookings' }, T0 + 90_000);
+d = decide(c, { kind: 'button', text: 'Book appointments', buttonId: 'want_bookings' }, T0 + 90_000);
 eq('picking one: "Add another / That\'s all"', [d.why, d.replies[0].type === 'buttons' && d.replies[0].buttons.map((b) => b.id)], ['intake: more?', ['want_more', 'want_done']]);
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: '➕ Add another', buttonId: 'want_more' }, T0 + 100_000);
-eq('add another: the list again without what they already chose', d.replies[0].type === 'list' && d.replies[0].rows.some((r) => r.title === 'Bookings'), false);
+eq('add another: the list again without what they already chose', d.replies[0].type === 'list' && d.replies[0].rows.some((r) => r.title === 'Book appointments'), false);
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: 'Take payments', buttonId: 'want_pay' }, T0 + 110_000);
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: "✅ That's all", buttonId: 'want_done' }, T0 + 120_000);
-eq('that\'s all: the standard thank-you, handed over, lead alert with a summary', [d.replies[0].type === 'text' && d.replies[0].body, d.patch.mode, d.alert, d.summary?.includes('Bookings, Take payments'), d.summary?.includes('salon')], ['Thanks! Someone from Hovina will reply right here shortly 🙌', 'human', 'new lead', true, true]);
+eq('that\'s all: the plans, lead alert with a summary', [d.why, d.alert, d.summary?.includes('Book appointments, Take payments'), d.summary?.includes('salon')], ['intake: plans', 'new lead', true, true]);
+c = apply(c, d.patch);
+d = decide(c, { kind: 'button', text: '✅ Choose this plan', buttonId: 'choose_ai' }, T0 + 130_000);
 c = apply(c, d.patch);
 eq('after that the bot is quiet', decide(apply(c, teamReplied(T0 + 200_000)), text('hello?'), T0 + 300_000).replies.length, 0);
 eq('texting BOT again later does not restart the questions', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 3 * 24 * HOUR).why === 'intake: business?', false);
@@ -108,7 +126,7 @@ eq('…and texting BOT a week later starts them again', decide(apply(c, { mode: 
 let c2 = apply(fresh(), decide(fresh(), text('Bot'), T0).patch);
 c2 = apply(c2, decide(c2, text('Hardware shop in Mbare'), T0 + 1000).patch);
 d = decide(c2, text('I want it to send quotes and take orders'), T0 + 2000);
-eq('typing what it should do finishes with their words', [d.why, d.summary?.includes('send quotes and take orders')], ['intake done', true]);
+eq('typing what it should do: their words, then the plans', [d.why, d.summary?.includes('send quotes and take orders')], ['intake: plans', true]);
 eq('"Something else" asks them to type it', decide(c2, { kind: 'button', text: 'Something else', buttonId: 'want_other' }, T0 + 2000).patch.intake_step, 'wants_text');
 eq('"thanks" during the questions gets nothing', decide(c2, text('thanks'), T0 + 2000).replies.length, 0);
 eq('the WhatsApp-bot ad link also starts the questions', decide(fresh(), text("Hi Hovina, I'd like a WhatsApp bot"), T0).why, 'intake: business?');
