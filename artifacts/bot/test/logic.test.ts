@@ -95,7 +95,9 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
   eq('tapping a plan: its card (photo + what it includes) with Choose / See an example / Other plans', [g.replies[0].type, g.replies[0].type === 'card' && g.replies[0].image, g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id)],
     ['card', 'https://hovina.co.zw/bot-plans/plan-sales.jpg', ['choose_sales', 'example_sales', 'plans_list']]);
   g = decide(p, { kind: 'button', text: 'WhatsApp Assistant', buttonId: 'plan_assistant' }, T0 + 85_000);
-  eq('plans without a demo video have no "See an example"', g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id), ['choose_assistant', 'plans_list']);
+  eq('WhatsApp Assistant has its own example video', g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id), ['choose_assistant', 'example_assistant', 'plans_list']);
+  eq('Enterprise has no example video', (() => { const e = decide(p, { kind: 'button', text: 'Enterprise Bot', buttonId: 'plan_enterprise' }, T0 + 85_000).replies[0]; return e.type === 'card' && e.buttons.map((x) => x.id); })(), ['choose_enterprise', 'plans_list']);
+  { const v = decide(p, { kind: 'button', text: '🎬 See an example', buttonId: 'example_ai' }, T0 + 86_000).replies; eq('the AI Bot example sends its own video', [v[0].type === 'video' && v[0].link, v[1].type === 'buttons' && v[1].buttons[0].id], ['https://hovina.co.zw/bot-plans/ai-bot-demo.mp4', 'choose_ai']); }
   g = decide(p, { kind: 'button', text: '🎬 See an example', buttonId: 'example_sales' }, T0 + 86_000);
   eq('"See an example" sends the shop-bot video, then Choose / Other plans', [g.replies[0].type, g.replies[1].type === 'buttons' && g.replies[1].buttons.map((x) => x.id)], ['video', ['choose_sales', 'plans_list']]);
   eq('"Other plans" shows the carousel again', decide(p, { kind: 'button', text: '📋 Other plans', buttonId: 'plans_list' }, T0 + 86_000).replies[0].type, 'carousel');
