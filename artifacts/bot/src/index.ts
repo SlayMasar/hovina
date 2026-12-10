@@ -38,7 +38,7 @@ interface WaMessage {
   image?: { id: string; caption?: string }; document?: { id: string; caption?: string; filename?: string };
   audio?: { id: string }; video?: { id: string; caption?: string }; sticker?: { id: string };
   location?: { latitude: number; longitude: number; name?: string; address?: string };
-  referral?: { headline?: string; source_url?: string; source_type?: string };
+  referral?: { headline?: string; body?: string; source_url?: string; source_type?: string };
 }
 
 async function webhook(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

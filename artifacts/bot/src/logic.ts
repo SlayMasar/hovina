@@ -35,7 +35,7 @@ export interface Incoming {
   kind: string;               // text, button, image, audio, location, ...
   text: string;               // the text, or the button title
   buttonId?: string;          // id of a tapped reply button
-  referral?: { headline?: string; source_url?: string; source_type?: string } | null; // set when they came from a Click-to-WhatsApp ad
+  referral?: { headline?: string; body?: string; source_url?: string; source_type?: string } | null; // set when they came from a Click-to-WhatsApp ad
   flow?: { jobs?: string[]; other?: string } | null;  // answers from the "what should the bot do" form (tick boxes)
 }
 
@@ -254,7 +254,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   // "Text BOT" (the bots ad), the WhatsApp-bot ad link, or "Get a quote" on a bot answer: two questions first.
   const running = intake(c, m, t, now);
   if (running) return running;
-  const botLead = BOT_TRIGGER.test(t) || /^hi hovina,? i'?d like (a )?whatsapp bot/.test(t) || m.buttonId === 'start_bot' || (m.referral && interestOf(`${m.referral.headline ?? ''} ${t}`) === 'bot');
+  const botLead = BOT_TRIGGER.test(t) || /^hi hovina,? i'?d like (a )?whatsapp bot/.test(t) || m.buttonId === 'start_bot' || (m.referral && interestOf(norm(`${m.referral.headline ?? ''} ${m.referral.body ?? ''} ${t}`)) === 'bot');
   // Asked already this week? A typed "BOT" then goes to the normal answers; tapping "Get a quote" always starts the questions.
   const askedRecently = !!(c.intake_wants && c.intake_wants !== '[]' && now - (c.intake_at ?? 0) < 7 * 24 * HOUR);
   if (botLead && (m.buttonId === 'start_bot' || !askedRecently)) {
@@ -265,7 +265,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   // 2. Came from a Click-to-WhatsApp ad, or one of our ad links ("Hi Hovina, I'd like a website").
   const lead = LEAD_PHRASE.exec(t);
   if (m.referral || lead) {
-    const interest = interestOf(lead ? lead[2] : `${m.referral?.headline ?? ''} ${t}`) ?? 'other';
+    const interest = interestOf(lead ? lead[2] : norm(`${m.referral?.headline ?? ''} ${m.referral?.body ?? ''} ${t}`)) ?? 'other';
     const source = m.referral ? `ad: ${m.referral.headline || m.referral.source_url || 'Facebook/Instagram'}` : `link: ${interest}`;
     const what = { website: 'a website', bot: 'a WhatsApp bot', app: 'a web app or system', video: 'a video', other: 'your project' }[interest] ?? 'your project';
     const body =
