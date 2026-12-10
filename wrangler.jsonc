@@ -25,7 +25,7 @@
     "OWNER_PHONES": "263787975757",
     "AI_DAILY_LIMIT": "500",
     // WhatsApp Flow "hovina_bot_jobs" (published on the Hovina WhatsApp account): tick boxes for what a bot should do.
-    "BOT_JOBS_FLOW_ID": "4620263561602772"
+    "BOT_JOBS_FLOW_ID": "999012069578686"
   }
   // Secrets (set in Cloudflare, never here): WHATSAPP_TOKEN, VERIFY_TOKEN, APP_SECRET (optional).
 }

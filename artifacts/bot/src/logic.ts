@@ -47,7 +47,8 @@ export type Reply =
   | { type: 'list'; body: string; button: string; rows: { id: string; title: string; description?: string }[] }
   | { type: 'flow'; body: string; cta: string; flow: 'bot_jobs'; screen: string }
   | { type: 'card'; image: string; body: string; buttons: { id: string; title: string }[] }   // a photo with reply buttons under it
-  | { type: 'video'; link: string; caption: string };
+  | { type: 'video'; link: string; caption: string }
+  | { type: 'carousel'; body: string; cards: { image: string; body: string; buttons: { id: string; title: string }[] }[] };  // swipeable cards with a photo each
 
 export interface Decision {
   replies: Reply[];
@@ -161,24 +162,14 @@ const START: Record<string, { interest: string; ask: string }> = {
 
 // ---------- "Text BOT": two questions, then the team ----------
 
-/** What the bot can do, in the order of our plans (the tick boxes in the form; titles up to 24 characters). */
+/** The four tick boxes in the form, one per plan (titles up to 24 characters). The smallest plan covering the ticks is suggested. */
 export const BOT_JOBS: { id: string; title: string; description: string; plan: PlanId }[] = [
-  { id: 'want_catalogue', title: 'Show products & prices', description: 'Photo catalogue, hours and location', plan: 'assistant' },
-  { id: 'want_faq', title: 'Auto-answer FAQs', description: 'Smart replies to the questions you get daily', plan: 'assistant' },
-  { id: 'want_team', title: 'Staff share one WhatsApp', description: 'Team inbox, assign chats, internal notes', plan: 'assistant' },
-  { id: 'want_organise', title: 'Organise chats & leads', description: 'Labels, customer list, lead tracking', plan: 'assistant' },
-  { id: 'want_orders', title: 'Take orders', description: 'Cart and checkout inside WhatsApp', plan: 'sales' },
-  { id: 'want_pay', title: 'Take payments', description: 'EcoCash, card or cash, with confirmations', plan: 'sales' },
-  { id: 'want_fulfil', title: 'Order fulfilment', description: 'Delivery or pickup, order status updates', plan: 'sales' },
-  { id: 'want_stock', title: 'Track stock & sales', description: 'Inventory, sales records and reports', plan: 'sales' },
-  { id: 'want_ai', title: 'Understand any message', description: 'AI that understands any wording, English & Shona', plan: 'ai' },
-  { id: 'want_docs', title: 'Answer from my documents', description: 'Learns your price lists, policies, menus', plan: 'ai' },
-  { id: 'want_followups', title: 'Smart follow-ups', description: 'Unfinished orders, quotes, rebooking', plan: 'ai' },
-  { id: 'want_bookings', title: 'Book appointments', description: 'AI-assisted scheduling and reminders', plan: 'ai' },
-  { id: 'want_branches', title: 'Several numbers/branches', description: 'Departments, branches, many numbers', plan: 'enterprise' },
-  { id: 'want_systems', title: 'Connect to my systems', description: 'ERP, CRM, databases, custom workflows', plan: 'enterprise' },
+  { id: 'want_answer', title: 'Answer customers 24/7', description: 'Catalogue, FAQs and one team inbox for your staff', plan: 'assistant' },
+  { id: 'want_sell', title: 'Sell & take payments', description: 'Orders, EcoCash or card, delivery or pickup', plan: 'sales' },
+  { id: 'want_ai', title: 'Understand anything (AI)', description: 'Any wording, English & Shona, learns your documents', plan: 'ai' },
+  { id: 'want_connect', title: 'Branches & my systems', description: 'Many numbers, ERP or CRM, custom workflows', plan: 'enterprise' },
   { id: 'want_other', title: 'Something else', description: 'Type what you have in mind', plan: 'assistant' },
-];
+]
 
 export type PlanId = 'assistant' | 'sales' | 'ai' | 'enterprise';
 const SITE = 'https://hovina.co.zw';
@@ -206,10 +197,15 @@ export function suggestPlan(wants: string[]): PlanId {
   return RANK[best];
 }
 
-function plansList(body: string): Reply {
+function plansCarousel(): Reply {
   return {
-    type: 'list', body, button: 'See plans',
-    rows: [...PLANS.map((p) => ({ id: `plan_${p.id}`, title: p.name, description: `${p.price} · ${p.short}` })), { id: 'human', title: '🙋 Talk to a person', description: 'Ask us anything first' }],
+    type: 'carousel',
+    body: 'Swipe to see all our plans 👉',
+    cards: PLANS.map((p) => ({
+      image: `${SITE}/bot-plans/cover-${p.id}.jpg`,
+      body: `*${p.name}*\n${p.price}\n${p.short}`,
+      buttons: [{ id: `choose_${p.id}`, title: '✅ Choose' }, { id: `plan_${p.id}`, title: '📄 Details' }],
+    })),
   };
 }
 
@@ -227,7 +223,7 @@ function showPlans(c: Contact, now: number, wants: string[]): Decision {
   return {
     replies: [
       { type: 'text', body: `Thanks! From what you ticked, we'd suggest the *${plan.name}*: ${plan.price}.` },
-      plansList('Here are all our plans. Tap one to see everything it includes.'),
+      plansCarousel(),
     ],
     patch: { intake_step: 'plans', intake_wants: JSON.stringify(wants), intake_plan: plan.id, intake_at: now, lead: 1 },
     alert: 'new lead',
@@ -321,7 +317,7 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
     const id = m.buttonId ?? '';
     const p = planOf(id.replace(/^plan_/, ''));
     if (id.startsWith('plan_') && p) return { replies: [planCard(p)], patch: { intake_at: now }, why: `plans: ${p.id}` };
-    if (id === 'plans_list') return { replies: [plansList('Here are all our plans. Tap one to see everything it includes.')], patch: { intake_at: now }, why: 'plans: list' };
+    if (id === 'plans_list') return { replies: [plansCarousel()], patch: { intake_at: now }, why: 'plans: list' };
     if (id === 'example_sales') {
       return {
         replies: [
@@ -351,9 +347,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   const running = intake(c, m, t, now);
   if (running) return running;
   const botLead = BOT_TRIGGER.test(t) || /^hi hovina,? i'?d like (a )?whatsapp bot/.test(t) || m.buttonId === 'start_bot' || (m.referral && interestOf(norm(`${m.referral.headline ?? ''} ${m.referral.body ?? ''} ${t}`)) === 'bot');
-  // Asked already this week? A typed "BOT" then goes to the normal answers; tapping "Get a quote" always starts the questions.
-  const askedRecently = !!(c.intake_wants && c.intake_wants !== '[]' && now - (c.intake_at ?? 0) < 7 * 24 * HOUR);
-  if (botLead && (m.buttonId === 'start_bot' || !askedRecently)) {
+  if (botLead) {
     const source = m.referral ? `ad: ${m.referral.headline || 'Facebook/Instagram'}` : BOT_TRIGGER.test(t) ? 'ad: Text BOT' : m.buttonId === 'start_bot' ? 'chat: bot' : 'link: bot';
     return startIntake(c, now, source);
   }
@@ -392,6 +386,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
 
   // 7. About something we make: answer it (also while a chat waits for the team, as long as nobody has replied yet).
   const k = keywordAnswer(t);
+  if (k?.interest === 'bot') return startIntake(c, now, c.source ?? 'chat: bot');   // asking about bots: straight into the questions
   if (k) {
     const newLead = !!k.interest && !c.lead;
     const more = k.buttons ? '' : '\n\nTell us about your business and what you need, and someone from the team will take it from there 🙌';
@@ -446,6 +441,7 @@ export function safeAiReply(reply: string): boolean {
 /** Turn the AI's answer into what we send. `fallback` is what the rules would have done. */
 export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallback: Decision): Decision {
   if (!ai || !safeAiReply(ai.reply)) return fallback;
+  if (ai.intent === 'bot') return startIntake(c, now, c.source ?? 'chat: bot');
   const waiting = inHumanMode(c, now);
   if (ai.intent === 'smalltalk') {
     return { replies: [{ type: 'text', body: ai.reply }], patch: { welcomed_at: now }, alert: waiting ? 'waiting' : undefined, why: 'ai: small talk' };
