@@ -185,7 +185,24 @@ export const PLANS: { id: PlanId; name: string; price: string; short: string; po
     body: 'Built around your organisation: several numbers or branches, links to your ERP and CRM, custom AI agents, workflows and dashboards.' },
 ];
 const RANK: PlanId[] = ['assistant', 'sales', 'ai', 'enterprise'];
-const planOf = (id?: string | null) => PLANS.find((p) => p.id === id);
+/** The website packages (the same as the website price flyer). All once-off, no monthly hosting fees. */
+export const WEB_PLANS: { id: string; name: string; price: string; points: string[]; all: string[] }[] = [
+  { id: 'web_landing', name: 'Landing Page', price: '$60 once-off', points: ['Single, focused page', 'Map & WhatsApp button', 'Shows up on Google'], all: ['Single, focused page', 'About & photos', 'Map & contacts', 'WhatsApp button', 'Shows up on Google'] },
+  { id: 'web_business', name: 'Business Website', price: '$120 once-off', points: ['Up to 5 pages', 'Services & gallery', 'Contact form'], all: ['Up to 5 pages', 'Services & gallery', 'Contact form', 'News you update', 'Your own design'] },
+  { id: 'web_shop', name: 'E-commerce Website', price: '$350 once-off', points: ['Products or bookings', 'EcoCash, card or cash', 'Admin portal'], all: ['Products or bookings', 'Secure checkout', 'EcoCash, card or cash', 'Orders & stock', 'Vouchers & promos', 'Admin portal'] },
+  { id: 'web_app', name: 'Web Application', price: "Let's talk", points: ['Portals & dashboards', 'Management systems', 'Automation'], all: ['Built to your needs', 'Portals & dashboards', 'Management systems', 'Automation', 'Scalable & secure'] },
+];
+/** "What do you mainly need?" (one choice) and the package it points to. */
+export const WEB_NEEDS: { id: string; title: string; description: string; plan: string }[] = [
+  { id: 'need_landing', title: 'Put us on the map', description: 'One page: about, photos, map and a WhatsApp button', plan: 'web_landing' },
+  { id: 'need_business', title: 'Show our services & work', description: 'Up to 5 pages, gallery, contact form, news', plan: 'web_business' },
+  { id: 'need_shop', title: 'Sell or take bookings', description: 'Products or bookings, paid with EcoCash, card or cash', plan: 'web_shop' },
+  { id: 'need_app', title: 'A custom system/portal', description: 'Dashboards, portals, management systems', plan: 'web_app' },
+  { id: 'need_unsure', title: 'Not sure yet', description: "We'll suggest the best fit", plan: 'web_business' },
+];
+type AnyPlan = { id: string; name: string; price: string; points: string[]; body?: string; all?: string[] };
+const planOf = (id?: string | null): AnyPlan | undefined => [...PLANS, ...WEB_PLANS].find((p) => p.id === id);
+const isWeb = (id?: string | null) => !!id && id.startsWith('web_');
 
 /** The smallest plan that covers everything they ticked. */
 export function suggestPlan(wants: string[]): PlanId {
@@ -204,11 +221,11 @@ const EXAMPLES: Partial<Record<PlanId, { file: string; caption: string }>> = {
   ai: { file: 'ai-bot-demo.mp4', caption: 'An AI Bot in action: it understands Shona and voice notes, answers from your price list, builds a quote and follows up by itself.' },
 };
 
-function plansCarousel(): Reply {
+function plansCarousel(web = false): Reply {
   return {
     type: 'carousel',
-    body: 'Swipe to see all our plans 👉',
-    cards: PLANS.map((p) => ({
+    body: web ? 'Swipe to see all our website packages 👉' : 'Swipe to see all our plans 👉',
+    cards: (web ? WEB_PLANS : PLANS).map((p) => ({
       image: `${SITE}/bot-plans/card-${p.id}.jpg`,
       body: `*${p.name}*\n${p.price}\n\n${p.points.map((x) => '• ' + x).join('\n')}`,
       buttons: [{ id: `choose_${p.id}`, title: '✅ Choose' }, { id: `plan_${p.id}`, title: '📄 Details' }],
@@ -216,11 +233,39 @@ function plansCarousel(): Reply {
   };
 }
 
-function planCard(p: (typeof PLANS)[number]): Reply {
+function planCard(p: AnyPlan): Reply {
+  if (isWeb(p.id)) {
+    return {
+      type: 'card', image: `${SITE}/bot-plans/card-${p.id}.jpg`,
+      body: `*${p.name}*\n${p.price}\n\n${(p.all ?? p.points).map((x) => '• ' + x).join('\n')}\n\nEvery website includes free hosting (no monthly fees), an info@ email that comes to your WhatsApp, and a month of free support.`,
+      buttons: [{ id: `choose_${p.id}`, title: '✅ Choose this one' }, { id: 'plans_list_web', title: '📋 Other packages' }],
+    };
+  }
   const buttons = [{ id: `choose_${p.id}`, title: '✅ Choose this plan' }];
-  if (EXAMPLES[p.id]) buttons.push({ id: `example_${p.id}`, title: '🎬 See an example' });
+  if (EXAMPLES[p.id as PlanId]) buttons.push({ id: `example_${p.id}`, title: '🎬 See an example' });
   buttons.push({ id: 'plans_list', title: '📋 Other plans' });
   return { type: 'card', image: `${SITE}/bot-plans/plan-${p.id}.jpg`, body: `*${p.name}*\n${p.price}\n\n${p.body}`, buttons };
+}
+
+/** WEB: after "what do you mainly need": suggest a package and show the website packages carousel. */
+function showWebPlans(c: Contact, now: number, need: string, planId: string): Decision {
+  const plan = planOf(planId)!;
+  const done = { ...c, intake_wants: JSON.stringify([need]), intake_plan: plan.id };
+  return {
+    replies: [{ type: 'text', body: `Thanks! For that, we'd suggest the *${plan.name}*: ${plan.price}.` }, plansCarousel(true)],
+    patch: { intake_step: 'web_plans', intake_wants: JSON.stringify([need]), intake_plan: plan.id, intake_at: now, lead: 1 },
+    alert: 'new lead',
+    summary: intakeSummary(done),
+    why: 'web: plans',
+  };
+}
+
+function startWeb(c: Contact, now: number, source: string): Decision {
+  return {
+    replies: [{ type: 'text', body: `Hi${first(c)} 👋 Let's build your website.\n\nWhat kind of business is it? Tell us a little about it.` }],
+    patch: { mode: 'bot', human_until: 0, intake_step: 'web_business', intake_at: now, intake_business: null, intake_wants: '[]', intake_plan: null, intake_chosen: null, lead: 1, interest: 'website', source: c.source ?? source },
+    why: 'web: business?',
+  };
 }
 
 /** After the tick boxes: suggest a plan and show the plans catalogue. The team gets the lead now. */
@@ -247,6 +292,7 @@ const BOT_TRIGGER = /^(bot|bots|whatsapp bot|i want a bot|a bot|chatbot)[.!]*$/;
  */
 export const CODES: { name: string; match: RegExp; buttons?: string[]; start: (c: Contact, now: number) => Decision }[] = [
   { name: 'BOT', match: BOT_TRIGGER, buttons: ['start_bot'], start: (c, now) => startIntake(c, now, c.source ?? 'ad: Text BOT') },
+  { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => startWeb(c, now, c.source ?? 'code: WEB') },
 ];
 const codeFor = (t: string, buttonId?: string) => CODES.find((k) => k.match.test(t) || (!!buttonId && !!k.buttons?.includes(buttonId)));
 const INTAKE_HOURS = 24;
@@ -267,7 +313,7 @@ function jobsList(c: Contact, first: boolean): Reply {
 export function intakeSummary(c: Contact): string {
   const wants = wantsOf(c);
   const plan = planOf(c.intake_plan), chosen = planOf(c.intake_chosen);
-  return `🤖 Bot lead${c.name ? ': ' + c.name : ''}\n🏪 ${c.intake_business || 'Business not given'}\n✅ Wants: ${wants.length ? wants.join(', ') : 'not chosen yet'}` +
+  return `${c.interest === 'website' ? '🌐 Website lead' : '🤖 Bot lead'}${c.name ? ': ' + c.name : ''}\n🏪 ${c.intake_business || 'Business not given'}\n✅ Wants: ${wants.length ? wants.join(', ') : 'not chosen yet'}` +
     (chosen ? `\n📦 Chose: ${chosen.name} (${chosen.price})` : plan ? `\n💡 Suggested: ${plan.name} (${plan.price})` : '') +
     (c.source ? '\n📣 From: ' + c.source : '');
 }
@@ -329,16 +375,31 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
     if (m.kind === 'text' && t) return showPlans(c, now, [...wants, (m.text || '').trim().slice(0, 300)]);
     return finishIntake(c, now);
   }
-  if (c.intake_step === 'plans') {
+  if (c.intake_step === 'web_business') {
+    if (m.kind !== 'text') return finishIntake(c, now);
+    return {
+      replies: [{ type: 'list', body: 'Great, thanks! What do you mainly need the website to do?', button: 'Choose', rows: WEB_NEEDS.map(({ id, title, description }) => ({ id, title, description })) }],
+      patch: { intake_step: 'web_needs', intake_business: (m.text || '').trim().slice(0, 500), intake_at: now },
+      why: 'web: needs?',
+    };
+  }
+  if (c.intake_step === 'web_needs') {
+    const need = WEB_NEEDS.find((n) => n.id === m.buttonId);
+    if (need) return showWebPlans(c, now, need.title, need.plan);
+    if (m.kind === 'text' && t) return showWebPlans(c, now, (m.text || '').trim().slice(0, 300), 'web_business');
+    return finishIntake(c, now);
+  }
+  if (c.intake_step === 'plans' || c.intake_step === 'web_plans') {
     const id = m.buttonId ?? '';
+    if (id === 'plans_list_web') return { replies: [plansCarousel(true)], patch: { intake_at: now }, why: 'web: list' };
     const p = planOf(id.replace(/^plan_/, ''));
     if (id.startsWith('plan_') && p) return { replies: [planCard(p)], patch: { intake_at: now }, why: `plans: ${p.id}` };
     if (id === 'plans_list') return { replies: [plansCarousel()], patch: { intake_at: now }, why: 'plans: list' };
     const ex = id.startsWith('example_') ? planOf(id.slice(8)) : undefined;
-    if (ex && EXAMPLES[ex.id]) {
+    if (ex && EXAMPLES[ex.id as PlanId]) {
       return {
         replies: [
-          { type: 'video', link: `${SITE}/bot-plans/${EXAMPLES[ex.id]!.file}`, caption: EXAMPLES[ex.id]!.caption },
+          { type: 'video', link: `${SITE}/bot-plans/${EXAMPLES[ex.id as PlanId]!.file}`, caption: EXAMPLES[ex.id as PlanId]!.caption },
           { type: 'buttons', body: 'Want one like this for your business?', buttons: [{ id: `choose_${ex.id}`, title: '✅ Choose this plan' }, { id: 'plans_list', title: '📋 Other plans' }] },
         ],
         patch: { intake_at: now }, why: 'plans: example',
@@ -346,7 +407,7 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
     }
     const chosen = planOf(id.replace(/^choose_/, ''));
     if (id.startsWith('choose_') && chosen) {
-      return finishIntake(c, now, { intake_chosen: chosen.id }, `Great choice! 🙌 You picked the *${chosen.name}*. Someone from Hovina will reply right here shortly to get your build started.`, 'plan chosen');
+      return finishIntake(c, now, { intake_chosen: chosen.id }, `Great choice! 🙌 You picked the *${chosen.name}*. Someone from Hovina will reply right here shortly to get ${isWeb(chosen.id) ? 'your website' : 'your build'} started.`, 'plan chosen');
     }
     return finishIntake(c, now);      // a question or anything else: the team takes it from here
   }

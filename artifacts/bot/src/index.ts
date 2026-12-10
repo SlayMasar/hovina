@@ -179,7 +179,7 @@ async function alertTeam(env: Env, req: Request, phone: string, c: Contact & { a
   const who = `${c.name ?? 'Someone'} (+${phone})`;
   const head = why === 'new lead' ? '🎯 New lead' : why === 'waiting' ? '💬 Waiting for a reply' : `🙋 ${why[0].toUpperCase()}${why.slice(1)}`;
   const body = summary
-    ? `${summary.replace(/^🤖 Bot lead(: .*)?/, why === 'plan chosen' ? `📦 Plan chosen: ${who}` : `🎯 New bot lead: ${who}`)}\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`
+    ? `${summary.replace(/^(🤖 Bot|🌐 Website) lead(: .*)?/, (_m: string, k: string) => why === 'plan chosen' ? `📦 Plan chosen: ${who}` : `🎯 New ${k.includes('Bot') ? 'bot' : 'website'} lead: ${who}`)}\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`
     : `${head}: ${who}\n“${preview(d.kind, d.text).slice(0, 200)}”\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`;
   for (const o of await alertPhones(env)) if (o !== phone) await sendText(env, o, body).catch(() => null);
 }
