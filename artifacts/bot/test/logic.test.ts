@@ -115,6 +115,26 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
   eq('other words while the team is on the chat stay quiet', decide(handled, text('hello'), T0 + 5000).why, 'quiet: team handling');
   eq('"bot" inside a sentence is not the code', decide(mid, text('how long does a bot take?'), T0 + 60_000).why, 'intake done');
 }
+{
+  // WEB code: the website flow
+  let w = fresh();
+  let r = decide(w, text('WEB'), T0);
+  eq('WEB starts the website questions', [r.why, r.replies[0].type === 'text' && r.replies[0].body.includes("Let's build your website"), r.patch.interest], ['web: business?', true, 'website']);
+  w = apply(w, r.patch);
+  r = decide(w, text('We do plumbing in Harare'), T0 + 1000);
+  eq('then: what do you mainly need (one choice)', [r.why, r.replies[0].type === 'list' && r.replies[0].rows.map((x) => x.id)], ['web: needs?', ['need_landing', 'need_business', 'need_shop', 'need_app', 'need_unsure']]);
+  w = apply(w, r.patch);
+  r = decide(w, { kind: 'button', text: 'Sell or take bookings', buttonId: 'need_shop' }, T0 + 2000);
+  eq('their need suggests a package, then the website packages carousel', [r.why, r.replies[0].type === 'text' && r.replies[0].body.includes('*E-commerce Website*'), r.replies[1].type === 'carousel' && r.replies[1].cards.map((x) => x.image.split('/').pop()), r.alert, r.summary?.startsWith('🌐 Website lead')],
+    ['web: plans', true, ['card-web_landing.jpg', 'card-web_business.jpg', 'card-web_shop.jpg', 'card-web_app.jpg'], 'new lead', true]);
+  w = apply(w, r.patch);
+  r = decide(w, { kind: 'button', text: '📄 Details', buttonId: 'plan_web_business' }, T0 + 3000);
+  eq('Details: everything the package includes, Choose / Other packages', [r.replies[0].type === 'card' && r.replies[0].body.includes('• News you update'), r.replies[0].type === 'card' && r.replies[0].buttons.map((x) => x.id)], [true, ['choose_web_business', 'plans_list_web']]);
+  eq('Other packages shows the website carousel again', (() => { const x = decide(w, { kind: 'button', text: '📋 Other packages', buttonId: 'plans_list_web' }, T0 + 3500).replies[0]; return x.type === 'carousel' && x.cards.length; })(), 4);
+  r = decide(w, { kind: 'button', text: '✅ Choose', buttonId: 'choose_web_shop' }, T0 + 4000);
+  eq('choosing a package hands over with the package', [r.patch.mode, r.patch.intake_chosen, r.alert, r.summary?.includes('Chose: E-commerce Website'), r.replies[0].type === 'text' && r.replies[0].body.includes('your website started')], ['human', 'web_shop', 'plan chosen', true, true]);
+  eq('BOT in the middle of the website flow switches to the bot flow', decide(w, text('bot'), T0 + 5000).why, 'intake: business?');
+}
 eq('suggested plan = the smallest that covers every tick', [suggestPlan(['Answer customers 24/7']), suggestPlan(['Answer customers 24/7', 'Sell & take payments']), suggestPlan(['Sell & take payments', 'Understand anything (AI)']), suggestPlan(['Branches & my systems']), suggestPlan(['something typed'])], ['assistant', 'sales', 'ai', 'enterprise', 'assistant']);
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: 'Understand anything (AI)', buttonId: 'want_ai' }, T0 + 90_000);
