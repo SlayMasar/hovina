@@ -240,6 +240,15 @@ function showPlans(c: Contact, now: number, wants: string[]): Decision {
 }
 
 const BOT_TRIGGER = /^(bot|bots|whatsapp bot|i want a bot|a bot|chatbot)[.!]*$/;
+
+/**
+ * Universal codes: a message that is exactly one of these always starts its flow, whatever the chat is doing
+ * (in the middle of other questions, waiting for the team, or already handled by the team). Add new flows here.
+ */
+export const CODES: { name: string; match: RegExp; buttons?: string[]; start: (c: Contact, now: number) => Decision }[] = [
+  { name: 'BOT', match: BOT_TRIGGER, buttons: ['start_bot'], start: (c, now) => startIntake(c, now, c.source ?? 'ad: Text BOT') },
+];
+const codeFor = (t: string, buttonId?: string) => CODES.find((k) => k.match.test(t) || (!!buttonId && !!k.buttons?.includes(buttonId)));
 const INTAKE_HOURS = 24;
 
 const wantsOf = (c: Contact): string[] => { try { return JSON.parse(c.intake_wants || '[]'); } catch { return []; } };
@@ -277,7 +286,7 @@ function finishIntake(c: Contact, now: number, extra: Partial<Contact> = {}, bod
 function startIntake(c: Contact, now: number, source: string): Decision {
   return {
     replies: [{ type: 'text', body: `Hi${first(c)} 👋 Let's build your WhatsApp bot.\n\nWhat kind of business is it? Tell us a little about it.` }],
-    patch: { mode: 'bot', human_until: 0, intake_step: 'business', intake_at: now, intake_business: null, intake_wants: '[]', lead: 1, interest: 'bot', source: c.source ?? source },
+    patch: { mode: 'bot', human_until: 0, intake_step: 'business', intake_at: now, intake_business: null, intake_wants: '[]', intake_plan: null, intake_chosen: null, lead: 1, interest: 'bot', source: c.source ?? source },
     why: 'intake: business?',
   };
 }
@@ -346,6 +355,10 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
 
 export function decide(c: Contact, m: Incoming, now: number): Decision {
   const t = norm(m.text || '');
+  // 0. A universal code ("BOT", ...) always starts its flow, even mid-questions or while the team is on the chat.
+  const code = (m.kind === 'text' || m.kind === 'button') ? codeFor(t, m.buttonId) : undefined;
+  if (code) return code.start(c, now);
+
   const teamOnIt = inHumanMode(c, now) && c.last_human_at >= c.handover_at && c.last_human_at > 0;
 
   // 1. Someone from the team has replied in this chat: the bot says nothing at all.
