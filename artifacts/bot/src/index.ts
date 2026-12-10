@@ -165,7 +165,7 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
   if (Object.keys(decision.patch).length) await patchContact(env, phone, decision.patch as Record<string, unknown>);
   for (const reply of decision.replies) {
     const r = await sendReply(env, phone, reply);
-    const shown = reply.type === 'text' ? reply.body : reply.type === 'video' ? `🎬 ${reply.caption}` : reply.type === 'flow' ? `${reply.body}\n[📝 ${reply.cta}]` : `${reply.type === 'card' ? '🖼️ ' : ''}${reply.body}\n[${(reply.type === 'list' ? reply.rows : reply.buttons).map((b) => b.title).join(' | ')}]`;
+    const shown = reply.type === 'text' ? reply.body : reply.type === 'video' ? `🎬 ${reply.caption}` : reply.type === 'carousel' ? `${reply.body}\n${reply.cards.map((c) => '🖼️ ' + c.body.split('\n').join(' · ')).join('\n')}` : reply.type === 'flow' ? `${reply.body}\n[📝 ${reply.cta}]` : `${reply.type === 'card' ? '🖼️ ' : ''}${reply.body}\n[${(reply.type === 'list' ? reply.rows : reply.buttons).map((b) => b.title).join(' | ')}]`;
     await logMessage(env, phone, 'out', 'bot', reply.type === 'text' ? 'text' : 'buttons', shown, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
   }
   if (decision.alert) await alertTeam(env, req, phone, c, decision.alert, d, decision.summary);

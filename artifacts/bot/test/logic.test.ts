@@ -33,7 +33,7 @@ eq('a sticker gets no reply', decide(fresh(), { kind: 'sticker', text: '' }, T0)
 // Keywords for what we make
 eq('"how much is a website" → prices', decide(fresh(), text('How much is a website?'), T0).why, 'info: website');
 eq('"marii" → prices', decide(fresh(), text('marii'), T0).why, 'info: website');
-eq('"I need a chatbot" → bots', decide(fresh(), text('I need a chatbot for my shop'), T0).why, 'info: bot');
+eq('"I need a chatbot" → straight into the bot questions', decide(fresh(), text('I need a chatbot for my shop'), T0).why, 'intake: business?');
 eq('"a system for my school" → apps', decide(fresh(), text('can you build a system for my school'), T0).why, 'info: app');
 eq('"site" inside another word does not count', decide(fresh(), text('I want to visit'), T0).why === 'info: website', false);
 d = decide(fresh(), text('how much for a website'), T0);
@@ -85,10 +85,10 @@ c = apply(c, d.patch);
 d = decide(c, text('I run a salon in Avondale, 3 chairs, lots of bookings on WhatsApp'), T0 + 60_000);
 eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.replies[0].type, d.patch.intake_business?.startsWith('I run a salon')], ['intake: wants?', 'flow', true]);
 {
-  const f = decide(apply(c, d.patch), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['bookings', 'pay', 'fulfil'], other: 'Remind clients a day before' } }, T0 + 80_000);
-  eq('the form answers: a suggested plan + the plans catalogue, and the team gets the lead', [f.why, f.replies[0].type === 'text' && f.replies[0].body.includes('*AI Bot*'), f.replies[1].type === 'list' && f.replies[1].rows.map((r) => r.id), f.alert, f.patch.mode],
-    ['intake: plans', true, ['plan_assistant', 'plan_sales', 'plan_ai', 'plan_enterprise', 'human'], 'new lead', undefined]);
-  eq('the lead summary has everything ticked, their note and the suggestion', [f.summary?.includes('Book appointments, Take payments, Order fulfilment, Remind clients a day before'), f.summary?.includes('Suggested: AI Bot')], [true, true]);
+  const f = decide(apply(c, d.patch), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['answer', 'sell'], other: 'Remind clients a day before' } }, T0 + 80_000);
+  eq('the form answers: a suggested plan + the plans catalogue, and the team gets the lead', [f.why, f.replies[0].type === 'text' && f.replies[0].body.includes('*Sales Bot*'), f.replies[1].type === 'carousel' && f.replies[1].cards.map((x) => [x.image.split('/').pop(), x.buttons.map((b) => b.id).join(',')]), f.alert, f.patch.mode],
+    ['intake: plans', true, [['cover-assistant.jpg', 'choose_assistant,plan_assistant'], ['cover-sales.jpg', 'choose_sales,plan_sales'], ['cover-ai.jpg', 'choose_ai,plan_ai'], ['cover-enterprise.jpg', 'choose_enterprise,plan_enterprise']], 'new lead', undefined]);
+  eq('the lead summary has everything ticked, their note and the suggestion', [f.summary?.includes('Answer customers 24/7, Sell & take payments, Remind clients a day before'), f.summary?.includes('Suggested: Sales Bot')], [true, true]);
   let p = apply(apply(c, d.patch), f.patch);
   let g = decide(p, { kind: 'button', text: 'Sales Bot', buttonId: 'plan_sales' }, T0 + 85_000);
   eq('tapping a plan: its card (photo + what it includes) with Choose / See an example / Other plans', [g.replies[0].type, g.replies[0].type === 'card' && g.replies[0].image, g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id)],
@@ -97,29 +97,29 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
   eq('plans without a demo video have no "See an example"', g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id), ['choose_assistant', 'plans_list']);
   g = decide(p, { kind: 'button', text: '🎬 See an example', buttonId: 'example_sales' }, T0 + 86_000);
   eq('"See an example" sends the shop-bot video, then Choose / Other plans', [g.replies[0].type, g.replies[1].type === 'buttons' && g.replies[1].buttons.map((x) => x.id)], ['video', ['choose_sales', 'plans_list']]);
-  eq('"Other plans" shows the catalogue again', decide(p, { kind: 'button', text: '📋 Other plans', buttonId: 'plans_list' }, T0 + 86_000).replies[0].type, 'list');
+  eq('"Other plans" shows the carousel again', decide(p, { kind: 'button', text: '📋 Other plans', buttonId: 'plans_list' }, T0 + 86_000).replies[0].type, 'carousel');
   g = decide(p, { kind: 'button', text: '✅ Choose this plan', buttonId: 'choose_sales' }, T0 + 87_000);
   eq('choosing a plan: thank-you, handed to the team, alert with the plan', [g.replies[0].type === 'text' && g.replies[0].body.startsWith('Great choice!'), g.patch.mode, g.patch.intake_chosen, g.alert, g.summary?.includes('Chose: Sales Bot')], [true, 'human', 'sales', 'plan chosen', true]);
   g = decide(p, text('How long does it take to build?'), T0 + 87_000);
   eq('a question while looking at the plans goes to the team', [g.why, g.replies[0].type === 'text' && g.replies[0].body], ['intake done', 'Thanks! Someone from Hovina will reply right here shortly 🙌']);
 }
-eq('suggested plan = the smallest that covers every tick', [suggestPlan(['Show products & prices']), suggestPlan(['Auto-answer FAQs', 'Take payments']), suggestPlan(['Take orders', 'Understand any message']), suggestPlan(['Connect to my systems']), suggestPlan(['something typed'])], ['assistant', 'sales', 'ai', 'enterprise', 'assistant']);
+eq('suggested plan = the smallest that covers every tick', [suggestPlan(['Answer customers 24/7']), suggestPlan(['Answer customers 24/7', 'Sell & take payments']), suggestPlan(['Sell & take payments', 'Understand anything (AI)']), suggestPlan(['Branches & my systems']), suggestPlan(['something typed'])], ['assistant', 'sales', 'ai', 'enterprise', 'assistant']);
 c = apply(c, d.patch);
-d = decide(c, { kind: 'button', text: 'Book appointments', buttonId: 'want_bookings' }, T0 + 90_000);
+d = decide(c, { kind: 'button', text: 'Understand anything (AI)', buttonId: 'want_ai' }, T0 + 90_000);
 eq('picking one: "Add another / That\'s all"', [d.why, d.replies[0].type === 'buttons' && d.replies[0].buttons.map((b) => b.id)], ['intake: more?', ['want_more', 'want_done']]);
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: '➕ Add another', buttonId: 'want_more' }, T0 + 100_000);
-eq('add another: the list again without what they already chose', d.replies[0].type === 'list' && d.replies[0].rows.some((r) => r.title === 'Book appointments'), false);
+eq('add another: the list again without what they already chose', d.replies[0].type === 'list' && d.replies[0].rows.some((r) => r.title === 'Understand anything (AI)'), false);
 c = apply(c, d.patch);
-d = decide(c, { kind: 'button', text: 'Take payments', buttonId: 'want_pay' }, T0 + 110_000);
+d = decide(c, { kind: 'button', text: 'Sell & take payments', buttonId: 'want_sell' }, T0 + 110_000);
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: "✅ That's all", buttonId: 'want_done' }, T0 + 120_000);
-eq('that\'s all: the plans, lead alert with a summary', [d.why, d.alert, d.summary?.includes('Book appointments, Take payments'), d.summary?.includes('salon')], ['intake: plans', 'new lead', true, true]);
+eq('that\'s all: the plans, lead alert with a summary', [d.why, d.alert, d.summary?.includes('Understand anything (AI), Sell & take payments'), d.summary?.includes('salon')], ['intake: plans', 'new lead', true, true]);
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: '✅ Choose this plan', buttonId: 'choose_ai' }, T0 + 130_000);
 c = apply(c, d.patch);
 eq('after that the bot is quiet', decide(apply(c, teamReplied(T0 + 200_000)), text('hello?'), T0 + 300_000).replies.length, 0);
-eq('texting BOT again later does not restart the questions', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 3 * 24 * HOUR).why === 'intake: business?', false);
+eq('texting BOT again later starts the questions again', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 3 * 24 * HOUR).why, 'intake: business?');
 eq('…but tapping "Get a quote" always starts them again', decide(apply(c, { mode: 'bot', human_until: 0 }), { kind: 'button', text: '✍️ Get a quote', buttonId: 'start_bot' }, T0 + 3 * 24 * HOUR).why, 'intake: business?');
 eq('…and texting BOT a week later starts them again', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 8 * 24 * HOUR).why, 'intake: business?');
 // typing instead of picking

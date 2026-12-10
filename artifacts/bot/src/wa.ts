@@ -6,13 +6,13 @@ const API = 'https://graph.facebook.com/v21.0';
 
 export interface SendResult { ok: boolean; id?: string; error?: string; code?: number }
 
-async function post(env: Env, payload: unknown): Promise<SendResult> {
+async function post(env: Env, payload: unknown, version = 'v21.0'): Promise<SendResult> {
   if (env.WHATSAPP_DRY_RUN) {
     console.log('DRY_RUN send', JSON.stringify(payload));
     return { ok: true, id: 'dry-' + crypto.randomUUID() };
   }
   if (!env.WHATSAPP_TOKEN) return { ok: false, error: 'WHATSAPP_TOKEN is not set on the Worker' };
-  const r = await fetch(`${API}/${env.PHONE_NUMBER_ID}/messages`, {
+  const r = await fetch(`${API.replace('v21.0', version)}/${env.PHONE_NUMBER_ID}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -55,6 +55,27 @@ export function sendReply(env: Env, to: string, reply: Reply): Promise<SendResul
         },
       },
     });
+  }
+  if (reply.type === 'carousel') {
+    // Swipeable cards, each with a photo, a short text and the same reply buttons (needs a newer API version).
+    return post(env, {
+      messaging_product: 'whatsapp',
+      to,
+      type: 'interactive',
+      interactive: {
+        type: 'carousel',
+        body: { text: reply.body.slice(0, 1024) },
+        action: {
+          cards: reply.cards.slice(0, 10).map((c, i) => ({
+            card_index: i,
+            type: 'button',
+            header: { type: 'image', image: { link: c.image } },
+            body: { text: c.body.slice(0, 160) },
+            action: { buttons: c.buttons.slice(0, 2).map((b) => ({ type: 'quick_reply', quick_reply: { id: b.id, title: b.title.slice(0, 20) } })) },
+          })),
+        },
+      },
+    }, 'v23.0');
   }
   if (reply.type === 'video') {
     return post(env, { messaging_product: 'whatsapp', to, type: 'video', video: { link: reply.link, caption: reply.caption.slice(0, 1024) } });
