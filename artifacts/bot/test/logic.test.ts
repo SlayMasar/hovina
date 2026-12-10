@@ -89,6 +89,7 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
   eq('the form answers: a suggested plan + the plans catalogue, and the team gets the lead', [f.why, f.replies[0].type === 'text' && f.replies[0].body.includes('*Sales Bot*'), f.replies[1].type === 'carousel' && f.replies[1].cards.map((x) => [x.image.split('/').pop(), x.buttons.map((b) => b.id).join(',')]), f.alert, f.patch.mode],
     ['intake: plans', true, [['card-assistant.jpg', 'choose_assistant,plan_assistant'], ['card-sales.jpg', 'choose_sales,plan_sales'], ['card-ai.jpg', 'choose_ai,plan_ai'], ['card-enterprise.jpg', 'choose_enterprise,plan_enterprise']], 'new lead', undefined]);
   eq('the lead summary has everything ticked, their note and the suggestion', [f.summary?.includes('Answer customers 24/7, Sell & take payments, Remind clients a day before'), f.summary?.includes('Suggested: Sales Bot')], [true, true]);
+  eq('each carousel card lists its key points line by line', f.replies[1].type === 'carousel' && f.replies[1].cards[0].body, '*WhatsApp Assistant*\n$100 setup + $20/month\n\n• Photo catalogue\n• Smart auto-replies\n• Team inbox, up to 3 staff');
   let p = apply(apply(c, d.patch), f.patch);
   let g = decide(p, { kind: 'button', text: 'Sales Bot', buttonId: 'plan_sales' }, T0 + 85_000);
   eq('tapping a plan: its card (photo + what it includes) with Choose / See an example / Other plans', [g.replies[0].type, g.replies[0].type === 'card' && g.replies[0].image, g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id)],

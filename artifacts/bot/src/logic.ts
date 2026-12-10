@@ -164,7 +164,7 @@ const START: Record<string, { interest: string; ask: string }> = {
 
 /** The four tick boxes in the form, one per plan (titles up to 24 characters). The smallest plan covering the ticks is suggested. */
 export const BOT_JOBS: { id: string; title: string; description: string; plan: PlanId }[] = [
-  { id: 'want_answer', title: 'Answer customers 24/7', description: 'Catalogue, FAQs and one team inbox for your staff', plan: 'assistant' },
+  { id: 'want_answer', title: 'Answer customers 24/7', description: 'Catalogue, FAQs and a team inbox for up to 3 staff', plan: 'assistant' },
   { id: 'want_sell', title: 'Sell & take payments', description: 'Orders, EcoCash or card, delivery or pickup', plan: 'sales' },
   { id: 'want_ai', title: 'Understand anything (AI)', description: 'Any wording, English & Shona, learns your documents', plan: 'ai' },
   { id: 'want_connect', title: 'Branches & my systems', description: 'Many numbers, ERP or CRM, custom workflows', plan: 'enterprise' },
@@ -174,14 +174,14 @@ export const BOT_JOBS: { id: string; title: string; description: string; plan: P
 export type PlanId = 'assistant' | 'sales' | 'ai' | 'enterprise';
 const SITE = 'https://hovina.co.zw';
 /** The four plans (the same as the price flyer). The card photo is that plan's part of the full flyer. */
-export const PLANS: { id: PlanId; name: string; price: string; short: string; body: string }[] = [
-  { id: 'assistant', name: 'WhatsApp Assistant', price: '$100 setup + $20/month', short: 'Catalogue, smart replies, team inbox',
-    body: 'Run your WhatsApp like a real business: a photo catalogue, smart replies that answer your FAQs from trigger words, and one team inbox where your staff share the chats.' },
-  { id: 'sales', name: 'Sales Bot', price: '$200 setup + $30/month', short: 'Checkout, EcoCash & card, fulfilment',
+export const PLANS: { id: PlanId; name: string; price: string; short: string; points: string[]; body: string }[] = [
+  { id: 'assistant', name: 'WhatsApp Assistant', price: '$100 setup + $20/month', short: 'Catalogue, smart replies, team inbox', points: ['Photo catalogue', 'Smart auto-replies', 'Team inbox, up to 3 staff'],
+    body: 'Run your WhatsApp like a real business: a photo catalogue, smart replies that answer your FAQs from trigger words, and a shared team inbox for up to 3 staff.' },
+  { id: 'sales', name: 'Sales Bot', price: '$200 setup + $30/month', short: 'Checkout, EcoCash & card, fulfilment', points: ['Cart & checkout', 'EcoCash, card or cash', 'Order fulfilment'],
     body: 'Everything in WhatsApp Assistant, plus a cart and checkout: customers order and pay with EcoCash, card or cash without leaving WhatsApp, and you track orders, stock and sales.' },
-  { id: 'ai', name: 'AI Bot', price: '$400 setup + $50/month', short: 'Understands any wording, learns your docs',
+  { id: 'ai', name: 'AI Bot', price: '$400 setup + $50/month', short: 'Understands any wording, learns your docs', points: ['Understands any wording', 'English & Shona', 'Learns your documents'],
     body: 'Everything in Sales Bot, now with AI: it understands any wording in English and Shona, answers from your own documents, recommends products and follows up for you.' },
-  { id: 'enterprise', name: 'Enterprise Bot', price: "Let's talk", short: 'Custom, many branches, your systems',
+  { id: 'enterprise', name: 'Enterprise Bot', price: "Let's talk", short: 'Custom, many branches, your systems', points: ['Many numbers & branches', 'ERP & CRM links', 'Custom AI & dashboards'],
     body: 'Built around your organisation: several numbers or branches, links to your ERP and CRM, custom AI agents, workflows and dashboards.' },
 ];
 const RANK: PlanId[] = ['assistant', 'sales', 'ai', 'enterprise'];
@@ -203,7 +203,7 @@ function plansCarousel(): Reply {
     body: 'Swipe to see all our plans 👉',
     cards: PLANS.map((p) => ({
       image: `${SITE}/bot-plans/card-${p.id}.jpg`,
-      body: `*${p.name}*\n${p.price}\n${p.short}`,
+      body: `*${p.name}*\n${p.price}\n\n${p.points.map((x) => '• ' + x).join('\n')}`,
       buttons: [{ id: `choose_${p.id}`, title: '✅ Choose' }, { id: `plan_${p.id}`, title: '📄 Details' }],
     })),
   };
