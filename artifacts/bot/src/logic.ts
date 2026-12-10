@@ -100,7 +100,14 @@ export function inHumanMode(c: Contact, now: number): boolean {
   return c.mode === 'human' && now < c.human_until;
 }
 
-const first = (c: Contact) => (c.name ? ' ' + c.name.split(' ')[0] : '');
+/** " Tanya" for "Tanya Moyo"; nothing for an initial ("C M Maseko") or a company name in capitals ("KAYDERN HOLDINGS"). */
+export const first = (c: Pick<Contact, 'name'>) => {
+  const w = (c.name ?? '').trim().split(/\s+/)[0] ?? '';
+  if (w.replace(/[^\p{L}]/gu, '').length < 2) return '';
+  if (w.length > 3 && w === w.toUpperCase() && /\p{Lu}/u.test(w)) return '';
+  if (/^(the|mr|mrs|ms|dr)\.?$/i.test(w)) return '';
+  return ' ' + w;
+};
 const NOTE_EVERY = 12 * HOUR;
 
 /** A person should take this chat. The customer gets at most one short note per 12 hours (none if `note` is null and one was sent recently). */

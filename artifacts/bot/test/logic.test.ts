@@ -1,7 +1,7 @@
 // Run: pnpm --filter @workspace/bot test   (or: node artifacts/bot/test/logic.test.ts)
 // The Hovina bot's rules: when it speaks, when it stays quiet, when it hands over to a person.
 declare const process: { exit(code: number): never };
-import { aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
+import { first, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -140,4 +140,8 @@ const team = apply(apply(fresh(), { mode: 'human', handover_at: T0, human_until:
 eq('once the team replied, the AI is not asked at all', decide(team, text('Ndeipi shamwari'), T0 + 120_000).askAi, undefined);
 eq('thanks never asks the AI', decide(fresh(), text('thanks'), T0).askAi, undefined);
 
+eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
+eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
+eq('greeting name: a company in capitals is skipped', first({ name: 'KAYDERN HOLDINGS' }), '');
+eq('greeting name: none', first({ name: null }), '');
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); } else console.log('\nall passed');

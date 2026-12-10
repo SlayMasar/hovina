@@ -1,6 +1,6 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
-import { aiDecision, decide, teamReplied, type Contact, type Incoming } from './logic.ts';
+import { BOT_JOBS, aiDecision, decide, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { fetchMedia, markRead, sendFile, sendReply, sendText, validSignature } from './wa.ts';
 import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
@@ -78,7 +78,10 @@ function describe(m: WaMessage): { kind: string; text: string; buttonId?: string
         let flow: { jobs?: string[]; other?: string } = {};
         try { flow = JSON.parse(m.interactive.nfm_reply?.response_json ?? '{}'); } catch { /* keep empty */ }
         const jobs = Array.isArray(flow.jobs) ? flow.jobs.map(String) : [];
-        return { kind: 'button', text: `📝 Form sent: ${jobs.length} chosen${flow.other ? ` · ${String(flow.other).slice(0, 80)}` : ''}`, flow: { jobs, other: flow.other ? String(flow.other) : '' } };
+        const picked = jobs.map((id) => BOT_JOBS.find((j) => j.id === `want_${id}`)?.title ?? id);
+        const other = flow.other ? String(flow.other).trim() : '';
+        const text = ['📝 Form sent:', ...picked.map((t) => `✅ ${t}`), ...(other ? [`✍️ ${other.slice(0, 300)}`] : [])].join('\n');
+        return { kind: 'button', text, flow: { jobs, other } };
       }
       const r = m.interactive?.button_reply ?? m.interactive?.list_reply;
       return { kind: 'button', text: r?.title ?? '', buttonId: r?.id };
