@@ -197,6 +197,13 @@ export function suggestPlan(wants: string[]): PlanId {
   return RANK[best];
 }
 
+/** Example videos, one per plan (Enterprise is "let's talk"). */
+const EXAMPLES: Partial<Record<PlanId, { file: string; caption: string }>> = {
+  assistant: { file: 'assistant-demo.mp4', caption: 'A WhatsApp Assistant in action: smart replies answer the usual questions, customers browse the catalogue, and your team takes over in one shared inbox.' },
+  sales: { file: 'sales-bot-demo.mp4', caption: "A Sales Bot in action: a customer browses, picks, pays with EcoCash, and the order lands on the owner's phone." },
+  ai: { file: 'ai-bot-demo.mp4', caption: 'An AI Bot in action: it understands Shona and voice notes, answers from your price list, builds a quote and follows up by itself.' },
+};
+
 function plansCarousel(): Reply {
   return {
     type: 'carousel',
@@ -211,7 +218,7 @@ function plansCarousel(): Reply {
 
 function planCard(p: (typeof PLANS)[number]): Reply {
   const buttons = [{ id: `choose_${p.id}`, title: '✅ Choose this plan' }];
-  if (p.id === 'sales') buttons.push({ id: 'example_sales', title: '🎬 See an example' });
+  if (EXAMPLES[p.id]) buttons.push({ id: `example_${p.id}`, title: '🎬 See an example' });
   buttons.push({ id: 'plans_list', title: '📋 Other plans' });
   return { type: 'card', image: `${SITE}/bot-plans/plan-${p.id}.jpg`, body: `*${p.name}*\n${p.price}\n\n${p.body}`, buttons };
 }
@@ -318,11 +325,12 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
     const p = planOf(id.replace(/^plan_/, ''));
     if (id.startsWith('plan_') && p) return { replies: [planCard(p)], patch: { intake_at: now }, why: `plans: ${p.id}` };
     if (id === 'plans_list') return { replies: [plansCarousel()], patch: { intake_at: now }, why: 'plans: list' };
-    if (id === 'example_sales') {
+    const ex = id.startsWith('example_') ? planOf(id.slice(8)) : undefined;
+    if (ex && EXAMPLES[ex.id]) {
       return {
         replies: [
-          { type: 'video', link: `${SITE}/bot-plans/sales-bot-demo.mp4`, caption: 'A Sales Bot in action: a customer browses, picks, pays with EcoCash, and the order lands on the owner\'s phone.' },
-          { type: 'buttons', body: 'Want one like this for your business?', buttons: [{ id: 'choose_sales', title: '✅ Choose this plan' }, { id: 'plans_list', title: '📋 Other plans' }] },
+          { type: 'video', link: `${SITE}/bot-plans/${EXAMPLES[ex.id]!.file}`, caption: EXAMPLES[ex.id]!.caption },
+          { type: 'buttons', body: 'Want one like this for your business?', buttons: [{ id: `choose_${ex.id}`, title: '✅ Choose this plan' }, { id: 'plans_list', title: '📋 Other plans' }] },
         ],
         patch: { intake_at: now }, why: 'plans: example',
       };
