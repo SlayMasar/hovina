@@ -87,12 +87,12 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
 {
   const f = decide(apply(c, d.patch), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['answer', 'sell'], other: 'Remind clients a day before' } }, T0 + 80_000);
   eq('the form answers: a suggested plan + the plans catalogue, and the team gets the lead', [f.why, f.replies[0].type === 'text' && f.replies[0].body.includes('*Sales Bot*'), f.replies[1].type === 'carousel' && f.replies[1].cards.map((x) => [x.image.split('/').pop(), x.buttons.map((b) => b.id).join(',')]), f.alert, f.patch.mode],
-    ['intake: plans', true, [['cover-assistant.jpg', 'choose_assistant,plan_assistant'], ['cover-sales.jpg', 'choose_sales,plan_sales'], ['cover-ai.jpg', 'choose_ai,plan_ai'], ['cover-enterprise.jpg', 'choose_enterprise,plan_enterprise']], 'new lead', undefined]);
+    ['intake: plans', true, [['card-assistant.jpg', 'choose_assistant,plan_assistant'], ['card-sales.jpg', 'choose_sales,plan_sales'], ['card-ai.jpg', 'choose_ai,plan_ai'], ['card-enterprise.jpg', 'choose_enterprise,plan_enterprise']], 'new lead', undefined]);
   eq('the lead summary has everything ticked, their note and the suggestion', [f.summary?.includes('Answer customers 24/7, Sell & take payments, Remind clients a day before'), f.summary?.includes('Suggested: Sales Bot')], [true, true]);
   let p = apply(apply(c, d.patch), f.patch);
   let g = decide(p, { kind: 'button', text: 'Sales Bot', buttonId: 'plan_sales' }, T0 + 85_000);
   eq('tapping a plan: its card (photo + what it includes) with Choose / See an example / Other plans', [g.replies[0].type, g.replies[0].type === 'card' && g.replies[0].image, g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id)],
-    ['card', 'https://hovina.co.zw/bot-plans/sales.jpg', ['choose_sales', 'example_sales', 'plans_list']]);
+    ['card', 'https://hovina.co.zw/bot-plans/plan-sales.jpg', ['choose_sales', 'example_sales', 'plans_list']]);
   g = decide(p, { kind: 'button', text: 'WhatsApp Assistant', buttonId: 'plan_assistant' }, T0 + 85_000);
   eq('plans without a demo video have no "See an example"', g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id), ['choose_assistant', 'plans_list']);
   g = decide(p, { kind: 'button', text: '🎬 See an example', buttonId: 'example_sales' }, T0 + 86_000);
