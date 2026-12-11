@@ -204,12 +204,22 @@ type AnyPlan = { id: string; name: string; price: string; points: string[]; body
 const planOf = (id?: string | null): AnyPlan | undefined => [...PLANS, ...WEB_PLANS].find((p) => p.id === id);
 const isWeb = (id?: string | null) => !!id && id.startsWith('web_');
 
+/** Ticks from the earlier forms (before the 4-box form), and the plan each points to. */
+const OLD_TICKS: Record<string, PlanId> = {
+  'Answer questions': 'assistant', 'Collect enquiries': 'assistant', 'Customer support': 'assistant', 'Updates & promos': 'assistant', 'Forms & sign-ups': 'assistant',
+  'Show products & prices': 'assistant', 'Auto-answer FAQs': 'assistant', 'Staff share one WhatsApp': 'assistant', 'Organise chats & leads': 'assistant',
+  'Take orders': 'sales', 'Take payments': 'sales', 'Bookings': 'sales', 'Quotes & invoices': 'sales', 'Order fulfilment': 'sales', 'Track stock & sales': 'sales',
+  'Understand any message': 'ai', 'Answer from my documents': 'ai', 'Smart follow-ups': 'ai', 'Book appointments': 'ai',
+  'Several numbers/branches': 'enterprise', 'Connect to my systems': 'enterprise',
+};
+
 /** The smallest plan that covers everything they ticked. */
 export function suggestPlan(wants: string[]): PlanId {
   let best = 0;
   for (const w of wants) {
     const job = BOT_JOBS.find((j) => j.title === w);
-    if (job && job.id !== 'want_other') best = Math.max(best, RANK.indexOf(job.plan));
+    const plan = job && job.id !== 'want_other' ? job.plan : OLD_TICKS[w];
+    if (plan) best = Math.max(best, RANK.indexOf(plan));
   }
   return RANK[best];
 }
@@ -292,6 +302,8 @@ const BOT_TRIGGER = /^(bot|bots|whatsapp bot|i want a bot|a bot|chatbot)[.!]*$/;
  */
 export const CODES: { name: string; match: RegExp; buttons?: string[]; start: (c: Contact, now: number) => Decision }[] = [
   { name: 'BOT', match: BOT_TRIGGER, buttons: ['start_bot'], start: (c, now) => startIntake(c, now, c.source ?? 'ad: Text BOT') },
+  // "See plans" on the follow-up template sent to people who finished the questions before the plans existed.
+  { name: 'PLANS', match: /(?!)/, buttons: ['see_plans'], start: (c, now) => showPlans(c, now, wantsOf(c)) },
   { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => startWeb(c, now, c.source ?? 'code: WEB') },
 ];
 const codeFor = (t: string, buttonId?: string) => CODES.find((k) => k.match.test(t) || (!!buttonId && !!k.buttons?.includes(buttonId)));

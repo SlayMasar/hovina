@@ -135,6 +135,13 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
   eq('choosing a package hands over with the package', [r.patch.mode, r.patch.intake_chosen, r.alert, r.summary?.includes('Chose: E-commerce Website'), r.replies[0].type === 'text' && r.replies[0].body.includes('your website started')], ['human', 'web_shop', 'plan chosen', true, true]);
   eq('BOT in the middle of the website flow switches to the bot flow', decide(w, text('bot'), T0 + 5000).why, 'intake: business?');
 }
+{
+  // People who finished the old questions get a "See plans" template; tapping it continues into the plans.
+  const old = apply(fresh(), { mode: 'human', handover_at: T0, human_until: T0 + 48 * HOUR, intake_business: 'I sell perfumes', intake_wants: '["Answer questions","Take orders","Take payments"]' });
+  const r = decide(old, { kind: 'button', text: 'See plans', buttonId: 'see_plans' }, T0 + 26 * HOUR);
+  eq('"See plans" on the follow-up continues to the suggested plan + carousel', [r.why, r.replies[0].type === 'text' && r.replies[0].body.includes('*Sales Bot*'), r.replies[1].type, r.patch.intake_step], ['intake: plans', true, 'carousel', 'plans']);
+  eq('old ticks still map to a plan', [suggestPlan(['Answer questions']), suggestPlan(['Answer questions', 'Take payments'])], ['assistant', 'sales']);
+}
 eq('suggested plan = the smallest that covers every tick', [suggestPlan(['Answer customers 24/7']), suggestPlan(['Answer customers 24/7', 'Sell & take payments']), suggestPlan(['Sell & take payments', 'Understand anything (AI)']), suggestPlan(['Branches & my systems']), suggestPlan(['something typed'])], ['assistant', 'sales', 'ai', 'enterprise', 'assistant']);
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: 'Understand anything (AI)', buttonId: 'want_ai' }, T0 + 90_000);
