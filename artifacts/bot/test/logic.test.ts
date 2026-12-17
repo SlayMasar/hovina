@@ -2,6 +2,7 @@
 // The Hovina bot's rules: when it speaks, when it stays quiet, when it hands over to a person.
 declare const process: { exit(code: number): never };
 import { catalogCsv, catalogRows } from '../src/catalog.ts';
+import { addMonth, parseTeamCommand, planMonthly, reminderDue, reminderText, subsList, zwNumber, SOON } from '../src/subs.ts';
 import { botNeeds, nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
@@ -305,6 +306,25 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const csvText = catalogCsv();
   eq('catalogue feed: Meta header, one line per plan, square image links that exist', [csvText.split('\n')[0], csvText.trim().split('\n').length, rows.every((r) => r[7].startsWith('https://hovina.co.zw/bot-plans/catalog/') && r[7].endsWith('.jpg'))], ['id,title,description,availability,condition,price,link,image_link,brand', 9, true]);
   eq('catalogue: monthly fee is in the bot descriptions, not the price', [rows[1][2].includes('$30/month'), rows[6][2].includes('no monthly hosting fees')], [true, true]);
+}
+{
+  // Monthly subscriptions: team commands, dates and reminders
+  eq('team commands', [parseTeamCommand('live 0771234567'), parseTeamCommand('Live +263 77 123 4567 sales'), parseTeamCommand('live 0771234567 25'), parseTeamCommand('paid 0771234567'), parseTeamCommand('stop 263771234567'), parseTeamCommand('subs')],
+    [{ cmd: 'live', phone: '263771234567' }, { cmd: 'live', phone: '263771234567', plan: 'sales' }, { cmd: 'live', phone: '263771234567', monthly: 25 }, { cmd: 'paid', phone: '263771234567' }, { cmd: 'stop', phone: '263771234567' }, { cmd: 'subs' }]);
+  eq('normal chat is not a command', [parseTeamCommand('hello'), parseTeamCommand('paid'), parseTeamCommand('live is good'), parseTeamCommand('paid 12345'), parseTeamCommand('paid 0771234567 extra')], [null, null, null, null, null]);
+  eq('a number typed with spaces', [parseTeamCommand('live 077 123 4567'), parseTeamCommand('live 077 123 4567 ai')], [{ cmd: 'live', phone: '263771234567' }, { cmd: 'live', phone: '263771234567', plan: 'ai' }]);
+  eq('numbers', [zwNumber('0771234567'), zwNumber('+263 78 757 6767'), zwNumber('12345')], ['263771234567', '263787576767', null]);
+  eq('monthly fee from the plans', [planMonthly('assistant'), planMonthly('sales'), planMonthly('ai'), planMonthly('enterprise'), planMonthly('web_shop')], [20, 30, 50, null, null]);
+  const jan31 = Date.UTC(2027, 0, 31, 8, 0) - 2 * HOUR;          // 31 Jan 2027, 08:00 Harare
+  const d = (ts: number) => new Date(ts + 2 * HOUR).toISOString().slice(0, 10);
+  eq('a month later (31 Jan -> 28 Feb; 17 Dec -> 17 Jan)', [d(addMonth(jan31)), d(addMonth(Date.UTC(2026, 11, 17, 10) - 2 * HOUR))], ['2027-02-28', '2027-01-17']);
+  const sub = { phone: '263771234567', plan: 'sales', monthly: 30, live_at: T0, paid_until: T0 + 10 * 24 * HOUR };
+  eq('reminders: none 10 days before, "soon" within 3 days, "due" on the day, each once', [reminderDue(sub, T0), reminderDue(sub, sub.paid_until - SOON + 1000), reminderDue({ ...sub, reminded_soon: sub.paid_until }, sub.paid_until - 1000), reminderDue(sub, sub.paid_until + 1000), reminderDue({ ...sub, reminded_due: sub.paid_until }, sub.paid_until + 1000)], [null, 'soon', null, 'due', null]);
+  eq('after a payment (new paid_until) the reminders start again', reminderDue({ ...sub, reminded_soon: sub.paid_until, reminded_due: sub.paid_until, paid_until: sub.paid_until + 30 * 24 * HOUR }, sub.paid_until + 28 * 24 * HOUR), 'soon');
+  const txt = reminderText(sub, 'soon', 'Tanya Moyo', 'https://hovina.co.zw/Ctrl/inbox?c=263771234567');
+  eq('the reminder names who, the plan, the price, the date and how to record the payment', [txt.includes('ending soon'), txt.includes('Tanya Moyo (+263771234567)'), txt.includes('Sales Bot, $30/month'), txt.includes('paid 0771234567'), txt.includes('/Ctrl/inbox?c=')], [true, true, true, true, true]);
+  eq('the list', [subsList([], T0).includes('No live subscriptions'), subsList([{ ...sub, name: 'Tanya' }], T0).includes('Tanya: Sales Bot $30/mo')], [true, true]);
+  eq('the PAID alert for a bot says how to mark it live', paidAlert(apply(fresh(), { pay_plan: 'sales', pay_amount: 200 }), 'x').includes('live 0771234567'), true);
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');

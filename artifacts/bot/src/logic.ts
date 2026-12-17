@@ -445,7 +445,7 @@ export function paidDecision(c: Contact, now: number): Decision {
 export function paidAlert(c: Contact, link: string): string {
   const p = planOf(c.pay_plan);
   return `💰 *PAID*: ${c.name ?? 'Someone'} (+${c.phone}) paid ${usd(c.pay_amount ?? 0)} (setup) for the *${p?.name ?? c.pay_plan}*\n` +
-    `📱 EcoCash ${c.pay_phone ? localNumber(c.pay_phone) : ''}${c.pay_ref ? ` · ref ${c.pay_ref}` : ''}\n\nNext: get their ${isWeb(c.pay_plan) ? 'logo, photos and content' : 'documents and SIM'}.\nChat: ${link}`;
+    `📱 EcoCash ${c.pay_phone ? localNumber(c.pay_phone) : ''}${c.pay_ref ? ` · ref ${c.pay_ref}` : ''}\n\nNext: get their ${isWeb(c.pay_plan) ? 'logo, photos and content' : 'documents and SIM'}.${isWeb(c.pay_plan) ? '' : `\nWhen it's live, send me: *live ${localNumber(c.phone)}* (I'll remind you before each month runs out).`}\nChat: ${link}`;
 }
 
 /** The team's nudge: they tapped Pay with EcoCash an hour ago and nothing was paid. */
