@@ -283,6 +283,11 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const dm = aiDecision(fresh(), { intent: 'demo', reply: 'Here is a short demo of a shop bot.' }, T0, f);
   eq('demo: the demo video, then See plans & prices / Talk to a consultant', [dm.replies[0].type === 'video' && dm.replies[0].link, dm.replies[1].type === 'buttons' && dm.replies[1].buttons.map((b) => b.id), dm.patch.mode], ['https://hovina.co.zw/bot-plans/sales-bot-demo.mp4', ['start_bot', 'human'], undefined]);
 }
+{
+  const st = decide(fresh(), text('bot'), T0);
+  const b = st.replies[0].type === 'text' ? st.replies[0].body : '';
+  eq('BOT: the friendly first question, no name, one question, three real-world examples', [b.startsWith("Hi 👋 We were hoping you'd drop by!"), b.includes('Tanya'), b.includes('where are you based?'), b.includes('car spares'), b.includes('bricks and sand'), b.includes('catering'), st.patch.intake_step], [true, false, true, true, true, true, 'business']);
+}
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
 eq('greeting name: a company in capitals is skipped', first({ name: 'KAYDERN HOLDINGS' }), '');

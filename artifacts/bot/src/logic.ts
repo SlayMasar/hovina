@@ -477,9 +477,15 @@ function finishIntake(c: Contact, now: number, extra: Partial<Contact> = {}, bod
   };
 }
 
+/** The first question of the bot flow (no name on purpose). The examples come from what real leads answered: things they sell, a trade, a service. */
+export const BUSINESS_QUESTION =
+  "Hi 👋 We were hoping you'd drop by!\n\n" +
+  'Tell me a little about your business. What do you sell or what services do you offer, and where are you based?\n\n' +
+  'For example: "I sell car spares in Harare", "We supply bricks and sand in Bulawayo" or "I offer catering in Mutare."';
+
 function startIntake(c: Contact, now: number, source: string): Decision {
   return {
-    replies: [{ type: 'text', body: `Hi${first(c)} 👋 Let's build your WhatsApp bot.\n\nWhat kind of business is it? Tell us a little about it.` }],
+    replies: [{ type: 'text', body: BUSINESS_QUESTION }],
     patch: { mode: 'bot', human_until: 0, intake_step: 'business', intake_at: now, intake_business: null, intake_wants: '[]', intake_plan: null, intake_chosen: null, lead: 1, interest: 'bot', source: c.source ?? source },
     why: 'intake: business?',
   };
