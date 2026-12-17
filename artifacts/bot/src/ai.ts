@@ -17,8 +17,9 @@ ${offerFacts()}
 - To start a bot: text BOT to 078 757 6767.
 - Bots Sales Bot and above let the owner's customers order and pay with EcoCash, card or cash; WhatsApp Assistant is catalogue, smart replies and a team inbox without checkout.
 - Bots speak English and Shona (the AI Bot understands any wording and learns the owner's documents).
-- How getting a bot works: text BOT here, say what the business is and what the bot should do, we suggest a plan, and the owner can pay the setup fee by EcoCash right here in this chat. Then we need: company documents (to register the business with Meta and for EcoCash, if not already done) and a new SIM card for the bot's own number. Hovina does the whole setup. The monthly fee starts once the bot is live.
-- The bot gets its own new WhatsApp number (a new SIM); it is not put on the owner's personal number.
+- How getting a bot works: text BOT here, say what the business is and what the bot should do, we suggest a plan, and the owner can pay the setup fee by EcoCash right here in this chat. Then we need what the plan requires (see the step list below). Hovina does the whole setup. The monthly fee starts once the bot is live.
+- The bot gets its own WhatsApp number: a new SIM, or any of the owner's numbers that is not already on WhatsApp. It is not put on the owner's personal WhatsApp number.
+- The WhatsApp Assistant ($100) needs NO EcoCash papers (customers do not pay inside the chat). Sales Bot and above need company details for EcoCash. Always tell people what is needed for THE PLAN they are asking about.
 - The setup fee is only ever paid through an EcoCash request that arrives on the customer's phone from this chat. Prices are in US dollars.
 - Website hovina.co.zw, email dev@hovina.co.zw, hours Monday to Saturday 8am to 6pm Harare time. Works online across Zimbabwe and beyond.
 - NOT known (never guess these; send them to a person): how long a build takes, ZiG or other currencies, instalments or discounts, contracts or company registration papers, anything about a specific order or payment already made.
