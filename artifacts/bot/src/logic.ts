@@ -432,7 +432,7 @@ export function paidDecision(c: Contact, now: number): Decision {
 export function paidAlert(c: Contact, link: string): string {
   const p = planOf(c.pay_plan);
   return `💰 *PAID*: ${c.name ?? 'Someone'} (+${c.phone}) paid ${usd(c.pay_amount ?? 0)} (setup) for the *${p?.name ?? c.pay_plan}*\n` +
-    `🏪 ${c.intake_business || 'Business not given'}\n📱 EcoCash ${c.pay_phone ? localNumber(c.pay_phone) : ''}${c.pay_ref ? ` · ref ${c.pay_ref}` : ''}\n\nNext: get their ${isWeb(c.pay_plan) ? 'logo, photos and content' : 'documents and SIM'}.\nChat: ${link}`;
+    `\n${intakeSummary(c)}\n\n📱 EcoCash ${c.pay_phone ? localNumber(c.pay_phone) : ''}${c.pay_ref ? ` · ref ${c.pay_ref}` : ''}\n\nNext: get their ${isWeb(c.pay_plan) ? 'logo, photos and content' : 'documents and SIM'}.\nChat: ${link}`;
 }
 
 export function payFailedReplies(c: Contact, reason: 'failed' | 'expired' | 'unavailable'): Reply[] {
