@@ -2,6 +2,8 @@
 // The Hovina bot's rules: when it speaks, when it stays quiet, when it hands over to a person.
 declare const process: { exit(code: number): never };
 import { catalogCsv, catalogRows } from '../src/catalog.ts';
+import { clientStatus, paymentsCsv } from '../src/clients.ts';
+import { startMonthlyPay, monthlyPaidDecision } from '../src/logic.ts';
 import { addMonth, parseTeamCommand, planMonthly, reminderDue, reminderText, subsList, zwNumber, SOON } from '../src/subs.ts';
 import { botNeeds, nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
@@ -325,6 +327,25 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('the reminder names who, the plan, the price, the date and how to record the payment', [txt.includes('ending soon'), txt.includes('Tanya Moyo (+263771234567)'), txt.includes('Sales Bot, $30/month'), txt.includes('paid 0771234567'), txt.includes('/Ctrl/inbox?c=')], [true, true, true, true, true]);
   eq('the list', [subsList([], T0).includes('No live subscriptions'), subsList([{ ...sub, name: 'Tanya' }], T0).includes('Tanya: Sales Bot $30/mo')], [true, true]);
   eq('the PAID alert for a bot says how to mark it live', paidAlert(apply(fresh(), { pay_plan: 'sales', pay_amount: 200 }), 'x').includes('live 0771234567'), true);
+}
+{
+  // Monthly fee paid in the chat ("Pay now" on the reminder template)
+  const live = apply(fresh(), { mode: 'human', human_until: T0 + 48 * HOUR, handover_at: T0, last_human_at: T0 + 1000 });
+  const st = startMonthlyPay(live, 'sales', 30, T0);
+  eq('Pay now: asks for the EcoCash number for the monthly fee, even while the team handles the chat', [st.replies[0].type === 'text' && st.replies[0].body.includes('monthly fee is *$30*'), st.patch.intake_step, st.patch.pay_kind, st.patch.pay_amount, st.patch.mode], [true, 'pay_number', 'monthly', 30, 'bot']);
+  const m1 = apply(live, st.patch);
+  const ch = decide(m1, text('0771234567'), T0 + 60_000);
+  eq('…then a number charges the monthly amount', [ch.charge, ch.patch.intake_step], [{ phone: '263771234567', planId: 'sales', amount: 30 }, 'pay_wait']);
+  const cm = decide(apply(fresh(), { mode: 'bot', intake_step: 'pay_number', intake_at: T0, pay_plan: 'custom', pay_amount: 25, pay_kind: 'monthly' }), text('0781112222'), T0 + 1000);
+  eq('a custom monthly plan (no plan card) is charged too', cm.charge, { phone: '263781112222', planId: 'custom', amount: 25 });
+  const mp = monthlyPaidDecision(apply(m1, { pay_amount: 30 }), T0, 'Sat 17 Jan');
+  eq('monthly paid: thanks with the new date, step cleared', [mp.replies[0].type === 'text' && mp.replies[0].body.includes('paid up until *Sat 17 Jan*'), mp.patch.intake_step, mp.patch.pay_kind], [true, null, null]);
+  eq('"Talk to us" (the template\'s second button) hands over', decide(fresh(), { kind: 'button', text: 'Talk to us' }, T0).patch.mode, 'human');
+  // Admin: client status chips and the CSV
+  const base = { phone: '263771234567', name: 'T', mode: 'bot' };
+  eq('client status', [clientStatus({ ...base, blocked: 1 } as never, T0).key, clientStatus({ ...base, sub_until: T0 - 1 } as never, T0).key, clientStatus({ ...base, sub_until: T0 + HOUR } as never, T0).key, clientStatus({ ...base, sub_until: T0 + 20 * 24 * HOUR } as never, T0).key, clientStatus({ ...base, paid_at: T0 } as never, T0).key, clientStatus({ ...base, lead: 1 } as never, T0).key], ['blocked', 'overdue', 'due', 'live', 'paid', 'lead']);
+  const csv = paymentsCsv([{ id: 1, phone: '263771234567', plan: 'sales', amount: 200, ecocash: null, reference: 'R1', status: 'paid', created_at: T0, settled_at: T0, kind: 'setup', method: 'cash', note: 'paid, in person', recorded_by: 'Sunny', name: 'Tanya' }]);
+  eq('payments CSV: header, quoted note, plan name, method label', [csv.split('\n')[0], csv.includes('"paid, in person"'), csv.includes('Sales Bot'), csv.includes('Cash')], ['date,client,number,for,plan,amount_usd,method,status,reference,note,recorded_by', true, true, true]);
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');

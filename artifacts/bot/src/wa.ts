@@ -93,6 +93,14 @@ export function sendReply(env: Env, to: string, reply: Reply): Promise<SendResul
   });
 }
 
+/** An approved message template (works outside the 24-hour window; Meta charges for it and needs a payment method on the account). */
+export function sendTemplate(env: Env, to: string, name: string, params: string[], lang = 'en'): Promise<SendResult> {
+  return post(env, {
+    messaging_product: 'whatsapp', to, type: 'template',
+    template: { name, language: { code: lang }, components: params.length ? [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text: text.slice(0, 200) })) }] : [] },
+  });
+}
+
 export function sendText(env: Env, to: string, body: string): Promise<SendResult> {
   return sendReply(env, to, { type: 'text', body });
 }

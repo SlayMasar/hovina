@@ -1,11 +1,15 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
-import { BOT_JOBS, NUDGE_AFTER, PLANS, WEB_PLANS, aiDecision, decide, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
+import { BOT_JOBS, NUDGE_AFTER, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { catalogCsv } from './catalog.ts';
-import { HELP, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
-import { fetchMedia, markRead, sendFile, sendReply, sendText, validSignature } from './wa.ts';
+import { HELP, SOON, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
+
+/** The approved WhatsApp template that reminds a client about their monthly fee (has a "Pay now" quick reply). */
+export const REMINDER_TEMPLATE = 'hovina_monthly_reminder';
+import { fetchMedia, markRead, sendFile, sendReply, sendTemplate, sendText, validSignature } from './wa.ts';
+import { KINDS, METHODS, clientPage, clientsPage, paymentsCsv, paymentsPage, subsPage, type ClientRow, type Payment } from './clients.ts';
 import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
 import { inboxPage } from './inbox.ts';
 import { accountPage, dashboardPage, linksPage, loginPage, messagePage, setPasswordPage, teamPage } from './pages.ts';
@@ -146,7 +150,7 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
   // The team's subscription commands ("live 0771234567", "paid ...", "stop ...", "subs"): answered here, kept out of the inbox.
   const teamCmd = m.type === 'text' ? parseTeamCommand(m.text?.body ?? '') : null;
   if (teamCmd && (await alertPhones(env)).includes(phone)) {
-    await sendText(env, phone, await runTeamCommand(env, teamCmd, t)).catch(() => null);
+    await sendText(env, phone, await runTeamCommand(env, teamCmd, t, `WhatsApp +${phone}`)).catch(() => null);
     return;
   }
   // Team sign-in requests are not customer chats: answered here and kept out of the inbox.
@@ -173,6 +177,17 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
   await markRead(env, m.id);
 
   const c = (await getContact(env, phone))!;
+  if (c.blocked) return;                                  // blocked in the admin: logged in the inbox, but no bot reply and no alerts
+  // "Pay now" on the monthly reminder template: ask for the EcoCash number for this month's fee.
+  if (d.kind === 'button' && /^pay now$/i.test(d.text.trim())) {
+    const sub = await env.DB.prepare('SELECT * FROM subscriptions WHERE phone = ?').bind(phone).first<Sub>();
+    if (sub) {
+      const dm = startMonthlyPay(c, sub.plan, sub.monthly, t);
+      await patchContact(env, phone, dm.patch as Record<string, unknown>);
+      for (const r of dm.replies) await deliver(env, phone, r);
+      return;
+    }
+  }
   const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null, flow: d.flow ?? null };
   let decision = decide(c, incoming, t);
   // Nothing specific in the rules: let the AI understand it (small talk, Shona, other wording), within the caps.
@@ -208,10 +223,11 @@ async function startCharge(env: Env, phone: string, c: Contact, charge: { phone:
   };
   if (!env.MEJESI) return fail('no MEJESI binding');
   try {
-    const r = await env.MEJESI.createPayment({ phone: charge.phone, amount: charge.amount, reason: `Hovina ${planName} setup`, reference: `hovina-${phone}-${charge.planId}-${Math.floor(t / 1000)}` });
+    const monthly = c.pay_kind === 'monthly';
+    const r = await env.MEJESI.createPayment({ phone: charge.phone, amount: charge.amount, reason: `Hovina ${planName} ${monthly ? 'monthly fee' : 'setup'}`, reference: `hovina-${phone}-${charge.planId}-${Math.floor(t / 1000)}` });
     if (!r.ok || !r.reference) return fail(r.error ?? 'no reference');
     await patchContact(env, phone, { pay_ref: r.reference, pay_poll: r.pollUrl ?? null, pay_at: t });
-    await env.DB.prepare('INSERT INTO payments (phone, plan, amount, ecocash, reference, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(phone, charge.planId, charge.amount, charge.phone, r.reference, 'pending', t).run();
+    await env.DB.prepare('INSERT INTO payments (phone, plan, amount, ecocash, reference, status, created_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(phone, charge.planId, charge.amount, charge.phone, r.reference, 'pending', t, monthly ? 'monthly' : 'setup').run();
   } catch (e) {
     return fail(String(e));
   }
@@ -237,7 +253,16 @@ async function settlePayment(env: Env, siteBase: string, phone: string, by: 'cus
   const claim = await env.DB.prepare(`UPDATE contacts SET intake_step = ? WHERE phone = ? AND intake_step = 'pay_wait' AND pay_ref = ?`).bind(status === 'paid' ? 'paid' : 'pay_number', phone, c.pay_ref).run();
   if (!claim.meta?.changes) return;
   await env.DB.prepare('UPDATE payments SET status = ?, settled_at = ? WHERE reference = ?').bind(status === 'paid' ? 'paid' : 'failed', t, c.pay_ref).run();
-  if (status === 'paid') {
+  if (status === 'paid' && c.pay_kind === 'monthly') {
+    const sub = await env.DB.prepare('SELECT * FROM subscriptions WHERE phone = ?').bind(phone).first<Sub>();
+    const until = sub ? addMonth(sub.paid_until) : addMonth(t);
+    if (sub) await env.DB.prepare('UPDATE subscriptions SET paid_until = ?, reminded_soon = NULL, reminded_due = NULL, updated_at = ? WHERE phone = ?').bind(until, t, phone).run();
+    else await env.DB.prepare('INSERT INTO subscriptions (phone, plan, monthly, live_at, paid_until, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(phone, c.pay_plan ?? 'custom', c.pay_amount ?? 0, t, until, t).run();
+    const d = monthlyPaidDecision(c, t, harareDate(until));
+    await patchContact(env, phone, d.patch as Record<string, unknown>);
+    for (const r of d.replies) await deliver(env, phone, r);
+    await notifyOwners(env, phone, `💵 *Monthly fee paid*: ${c.name ?? 'A client'} (+${phone}) paid $${c.pay_amount} for the ${planName(c.pay_plan ?? 'custom')} by EcoCash${c.pay_ref ? ` (ref ${c.pay_ref})` : ''}.\nNow paid until *${harareDate(until)}*.\n${siteBase}/Ctrl/clients/${phone}`);
+  } else if (status === 'paid') {
     const d = paidDecision(c, t);
     await patchContact(env, phone, d.patch as Record<string, unknown>);
     for (const r of d.replies) await deliver(env, phone, r);
@@ -261,9 +286,155 @@ async function sweepPayments(env: Env): Promise<void> {
   }
 }
 
+// ---------- admin: clients, subscriptions, payments ----------
+
+const SUB_JOIN = 'LEFT JOIN subscriptions s ON s.phone = c.phone';
+const CLIENT_COLS = 'c.*, s.plan AS sub_plan, s.monthly AS sub_monthly, s.paid_until AS sub_until';
+/** 2026-12-18 -> that day at 09:00 Harare. */
+const dayAt9 = (d: string, fallback: number) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], 7) : fallback; };
+const amountOf = (v: string) => { const n = Number(String(v).replace(/[$,\s]/g, '')); return Number.isFinite(n) && n > 0 && n < 100000 ? Math.round(n * 100) / 100 : null; };
+
+async function clientsAdmin(req: Request, env: Env, url: URL, p: string, user: AdminUser, post: boolean): Promise<Response> {
+  const t = now();
+  if (p === '/Ctrl/subs') {
+    const rows = await env.DB.prepare('SELECT s.*, c.name FROM subscriptions s LEFT JOIN contacts c ON c.phone = s.phone ORDER BY s.paid_until').all<Sub & { name: string | null; client_reminded_at: number | null }>();
+    return html(subsPage(user, rows.results, t));
+  }
+  if (p === '/Ctrl/payments' || p === '/Ctrl/payments.csv') {
+    const f = url.searchParams.get('f') ?? 'paid';
+    const where = p.endsWith('.csv') ? '' : f === 'all' ? '' : f === 'manual' ? "WHERE p.method != 'pesepay'" : f === 'failed' ? "WHERE p.status != 'paid'" : "WHERE p.status = 'paid'";
+    const rows = await env.DB.prepare(`SELECT p.*, c.name FROM payments p LEFT JOIN contacts c ON c.phone = p.phone ${where} ORDER BY COALESCE(p.settled_at, p.created_at) DESC LIMIT ${p.endsWith('.csv') ? 5000 : 300}`).all<Payment>();
+    if (p.endsWith('.csv')) return new Response(paymentsCsv(rows.results), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="hovina-payments-${new Date(t).toISOString().slice(0, 10)}.csv"`, 'Cache-Control': 'no-store' } });
+    const d = new Date(t + 2 * 3600_000); const monthStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - 2 * 3600_000;
+    const tot = await env.DB.prepare(`SELECT
+      SUM(CASE WHEN COALESCE(settled_at, created_at) >= ?1 THEN amount ELSE 0 END) AS month,
+      SUM(CASE WHEN COALESCE(settled_at, created_at) >= ?2 THEN amount ELSE 0 END) AS last30,
+      SUM(amount) AS all_time, SUM(CASE WHEN kind = 'monthly' THEN amount ELSE 0 END) AS monthly FROM payments WHERE status = 'paid'`).bind(monthStart, t - 30 * 86400_000).first<{ month: number; last30: number; all_time: number; monthly: number }>();
+    return html(paymentsPage(user, rows.results, { month: tot?.month ?? 0, last30: tot?.last30 ?? 0, all: tot?.all_time ?? 0, monthly: tot?.monthly ?? 0 }, { f }));
+  }
+  if (p === '/Ctrl/clients') {
+    const q = (url.searchParams.get('q') ?? '').trim().slice(0, 80), f = url.searchParams.get('f') ?? 'all';
+    const like = `%${q.replace(/[%_]/g, '')}%`;
+    const conds: Record<string, string> = {
+      all: '1=1', leads: 'c.lead = 1 AND c.paid_at IS NULL AND s.phone IS NULL', paid: 'c.paid_at IS NOT NULL AND s.phone IS NULL',
+      live: 's.phone IS NOT NULL', due: `s.paid_until <= ${t + SOON}`, blocked: 'c.blocked = 1',
+    };
+    const search = q ? ' AND (c.name LIKE ?1 OR c.phone LIKE ?1 OR c.intake_business LIKE ?1)' : '';
+    const rows = await env.DB.prepare(`SELECT ${CLIENT_COLS} FROM contacts c ${SUB_JOIN} WHERE ${conds[f] ?? '1=1'}${search} ORDER BY c.last_at DESC LIMIT 200`).bind(...(q ? [like] : [])).all<ClientRow>();
+    const cnt = await env.DB.prepare(`SELECT COUNT(*) AS all_n,
+      SUM(CASE WHEN ${conds.leads} THEN 1 ELSE 0 END) AS leads, SUM(CASE WHEN ${conds.paid} THEN 1 ELSE 0 END) AS paid,
+      SUM(CASE WHEN ${conds.live} THEN 1 ELSE 0 END) AS live, SUM(CASE WHEN ${conds.due} THEN 1 ELSE 0 END) AS due, SUM(CASE WHEN ${conds.blocked} THEN 1 ELSE 0 END) AS blocked
+      FROM contacts c ${SUB_JOIN}${q ? ' WHERE 1=1' + search : ''}`).bind(...(q ? [like] : [])).first<Record<string, number>>();
+    return html(clientsPage(user, rows.results, { q, f, now: t, counts: { all: cnt?.all_n ?? 0, leads: cnt?.leads ?? 0, paid: cnt?.paid ?? 0, live: cnt?.live ?? 0, due: cnt?.due ?? 0, blocked: cnt?.blocked ?? 0 } }));
+  }
+  const m = /^\/Ctrl\/clients\/(\d{8,15})(?:\/(edit|notes|block|unblock|erase|payment|sub\/start|sub\/paid|sub\/stop|sub\/remind))?$/.exec(p);
+  if (!m) return redirect('/Ctrl/clients');
+  const phone = m[1], action = m[2];
+  const c = await env.DB.prepare(`SELECT ${CLIENT_COLS} FROM contacts c ${SUB_JOIN} WHERE c.phone = ?`).bind(phone).first<ClientRow>();
+  if (!c) return back('/Ctrl/clients', undefined, 'That client is not in the list (maybe erased).');
+  const sub = await env.DB.prepare('SELECT * FROM subscriptions WHERE phone = ?').bind(phone).first<Sub & { client_reminded_at: number | null }>();
+  const here = `/Ctrl/clients/${phone}`;
+  const who = c.name || `+${phone}`;
+  if (!action) {
+    const pays = await env.DB.prepare('SELECT * FROM payments WHERE phone = ? ORDER BY COALESCE(settled_at, created_at) DESC LIMIT 100').bind(phone).all<Payment>();
+    const lastIn = (c as unknown as { last_in_at?: number }).last_in_at ?? 0;
+    return html(clientPage(user, c, sub, pays.results, { now: t, open24h: t - lastIn < 24 * 3600_000, template: REMINDER_TEMPLATE }));
+  }
+  if (!post) return redirect(here);
+  const f = await form(req);
+  const by = user.name || user.email;
+  switch (action) {
+    case 'edit':
+      await env.DB.prepare('UPDATE contacts SET name = ?, intake_business = ? WHERE phone = ?').bind(f.get('name').trim().slice(0, 60) || null, f.get('business').trim().slice(0, 500) || null, phone).run();
+      return back(here, 'Saved.');
+    case 'notes':
+      await env.DB.prepare('UPDATE contacts SET notes = ? WHERE phone = ?').bind(f.get('notes').slice(0, 5000) || null, phone).run();
+      return back(here, 'Notes saved.');
+    case 'block':
+      await env.DB.prepare("UPDATE contacts SET blocked = 1, intake_step = NULL WHERE phone = ?").bind(phone).run();
+      return back(here, `${who} is blocked. The bot will not answer them.`);
+    case 'unblock':
+      await env.DB.prepare('UPDATE contacts SET blocked = 0 WHERE phone = ?').bind(phone).run();
+      return back(here, `${who} is unblocked.`);
+    case 'erase':
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM messages WHERE phone = ?').bind(phone),
+        env.DB.prepare('DELETE FROM subscriptions WHERE phone = ?').bind(phone),
+        env.DB.prepare("UPDATE payments SET phone = 'erased', ecocash = NULL WHERE phone = ?").bind(phone),
+        env.DB.prepare('DELETE FROM contacts WHERE phone = ?').bind(phone),
+      ]);
+      return back('/Ctrl/clients', `${who}'s data was erased. Their payment records stay, without the number.`);
+    case 'sub/start': {
+      const plan = f.get('plan') || 'custom';
+      const monthly = amountOf(f.get('monthly')) ?? planMonthly(plan);
+      if (monthly == null) return back(here, undefined, 'Enter the monthly fee for a custom plan.');
+      const start = dayAt9(f.get('start'), t);
+      const paidFirst = f.get('first') === 'paid';
+      const until = paidFirst ? addMonth(start) : start;
+      const stmts = [env.DB.prepare('INSERT INTO subscriptions (phone, plan, monthly, live_at, paid_until, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(phone) DO UPDATE SET plan = excluded.plan, monthly = excluded.monthly, live_at = excluded.live_at, paid_until = excluded.paid_until, reminded_soon = NULL, reminded_due = NULL, updated_at = excluded.updated_at').bind(phone, plan, monthly, start, until, t)];
+      if (paidFirst) stmts.push(env.DB.prepare("INSERT INTO payments (phone, plan, amount, status, created_at, settled_at, kind, method, note, recorded_by) VALUES (?, ?, ?, 'paid', ?, ?, 'monthly', 'other', 'First month, recorded when the subscription was started', ?)").bind(phone, plan, monthly, t, t, by));
+      await env.DB.batch(stmts);
+      return back(here, `${who}'s ${planName(plan)} is live at $${monthly}/month. Paid until ${harareDate(until)}.`);
+    }
+    case 'sub/paid': {
+      if (!sub) return back(here, undefined, 'Start their monthly subscription first.');
+      const amount = amountOf(f.get('amount')) ?? sub.monthly;
+      const method = METHODS[f.get('method')] && f.get('method') !== 'pesepay' ? f.get('method') : 'other';
+      const until = await recordMonthly(env, phone, sub, { amount, method, note: f.get('note').slice(0, 300) || undefined, by, at: t });
+      return back(here, `Recorded $${amount}. ${who} is now paid until ${harareDate(until)}.`);
+    }
+    case 'sub/stop':
+      if (sub) await env.DB.prepare('DELETE FROM subscriptions WHERE phone = ?').bind(phone).run();
+      return back(here, `${who}'s subscription is stopped.`);
+    case 'sub/remind': {
+      const to = url.searchParams.get('back') === 'subs' ? '/Ctrl/subs' : here;
+      if (!sub) return back(to, undefined, 'They have no monthly subscription.');
+      const first = (c.name ?? '').trim().split(/\s+/)[0] || 'there';
+      const r = await sendTemplate(env, phone, REMINDER_TEMPLATE, [first, planName(sub.plan), String(sub.monthly), harareDate(sub.paid_until)]);
+      if (!r.ok) return back(to, undefined, `Not sent: ${r.error ?? 'WhatsApp refused it'}. (The template must be approved and the WhatsApp account needs a payment method.)`);
+      await env.DB.prepare('UPDATE subscriptions SET client_reminded_at = ? WHERE phone = ?').bind(t, phone).run();
+      await logMessage(env, phone, 'out', 'team', 'text', `🔔 Payment reminder sent: ${planName(sub.plan)} $${sub.monthly}/month, paid until ${harareDate(sub.paid_until)} [Pay now | Talk to us]`, { wa_id: r.id, status: 'sent' });
+      return back(to, `Reminder sent to ${who}.`);
+    }
+    case 'payment': {
+      const amount = amountOf(f.get('amount'));
+      if (amount == null) return back(here, undefined, 'Enter the amount they paid.');
+      const kind = KINDS[f.get('kind')] ? f.get('kind') : 'other';
+      const method = METHODS[f.get('method')] && f.get('method') !== 'pesepay' ? f.get('method') : 'other';
+      const plan = f.get('plan') || 'custom';
+      const at = dayAt9(f.get('date'), t);
+      const note = f.get('note').slice(0, 300) || null;
+      const notify = f.get('notify') === '1';
+      if (kind === 'monthly') {
+        if (sub) {
+          const until = await recordMonthly(env, phone, sub, { amount, method, note: note ?? undefined, by, at: t });
+          if (notify) await deliver(env, phone, { type: 'text', body: `✅ Payment received: *$${amount}* for your ${planName(sub.plan)}. Thank you! 🎉\n\nYou're paid up until *${harareDate(until)}*.` });
+          return back(here, `Recorded $${amount}. Paid until ${harareDate(until)}.`);
+        }
+        const until = addMonth(at);
+        await env.DB.batch([
+          env.DB.prepare('INSERT INTO subscriptions (phone, plan, monthly, live_at, paid_until, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(phone, plan, planMonthly(plan) ?? amount, at, until, t),
+          env.DB.prepare("INSERT INTO payments (phone, plan, amount, status, created_at, settled_at, kind, method, note, recorded_by) VALUES (?, ?, ?, 'paid', ?, ?, 'monthly', ?, ?, ?)").bind(phone, plan, amount, at, at, method, note, by),
+        ]);
+        return back(here, `Recorded $${amount} and started their monthly subscription. Paid until ${harareDate(until)}.`);
+      }
+      await env.DB.prepare("INSERT INTO payments (phone, plan, amount, status, created_at, settled_at, kind, method, note, recorded_by) VALUES (?, ?, ?, 'paid', ?, ?, ?, ?, ?, ?)").bind(phone, plan, amount, at, at, kind, method, note, by).run();
+      if (kind === 'setup') {
+        // Activate them as if they had paid in the chat: marked paid, the team takes over (the build is done by hand).
+        const contact = (await getContact(env, phone))!;
+        const d = paidDecision({ ...contact, pay_plan: plan, pay_amount: amount }, t);
+        await patchContact(env, phone, { ...(d.patch as Record<string, unknown>), pay_plan: plan, pay_amount: amount, intake_chosen: plan, lead: 1 });
+        if (notify) for (const r of d.replies) await deliver(env, phone, r);
+      }
+      return back(here, `Recorded $${amount} (${METHODS[method]}).${notify ? ' They were sent the payment message.' : ''}`);
+    }
+  }
+  return redirect(here);
+}
+
 // ---------- monthly subscriptions of live clients ----------
 
-async function runTeamCommand(env: Env, c: NonNullable<ReturnType<typeof parseTeamCommand>>, t: number): Promise<string> {
+async function runTeamCommand(env: Env, c: NonNullable<ReturnType<typeof parseTeamCommand>>, t: number, by: string): Promise<string> {
   if (c.cmd === 'subs') {
     const rows = await env.DB.prepare('SELECT s.*, c.name FROM subscriptions s LEFT JOIN contacts c ON c.phone = s.phone ORDER BY s.paid_until LIMIT 30').all<Sub & { name: string | null }>();
     return subsList(rows.results, t);
@@ -285,9 +456,18 @@ async function runTeamCommand(env: Env, c: NonNullable<ReturnType<typeof parseTe
     await env.DB.prepare('DELETE FROM subscriptions WHERE phone = ?').bind(c.phone).run();
     return `🛑 Stopped ${who}'s ${planName(sub.plan)} subscription. No more reminders for it.`;
   }
-  const until = addMonth(sub.paid_until);
-  await env.DB.prepare('UPDATE subscriptions SET paid_until = ?, reminded_soon = NULL, reminded_due = NULL, updated_at = ? WHERE phone = ?').bind(until, t, c.phone).run();
+  const until = await recordMonthly(env, c.phone, sub, { amount: sub.monthly, method: 'other', note: 'Recorded by WhatsApp command', by, at: t });
   return `💵 Got it: ${who} paid for another month of the ${planName(sub.plan)}. Now paid until *${harareDate(until)}*.`;
+}
+
+/** A monthly fee paid outside the chat (cash, bank, EcoCash sent directly, or the WhatsApp "paid" command): add a month and keep the record. */
+async function recordMonthly(env: Env, phone: string, sub: Sub, p: { amount: number; method: string; note?: string; by: string; at: number }): Promise<number> {
+  const until = addMonth(sub.paid_until);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE subscriptions SET paid_until = ?, reminded_soon = NULL, reminded_due = NULL, updated_at = ? WHERE phone = ?').bind(until, p.at, phone),
+    env.DB.prepare("INSERT INTO payments (phone, plan, amount, status, created_at, settled_at, kind, method, note, recorded_by) VALUES (?, ?, ?, 'paid', ?, ?, 'monthly', ?, ?, ?)").bind(phone, sub.plan, p.amount, p.at, p.at, p.method, p.note ?? null, p.by),
+  ]);
+  return until;
 }
 
 /** Remind the team 3 days before a month runs out and on the day (each once per month). */
@@ -450,7 +630,13 @@ async function ctrl(req: Request, env: Env, url: URL, p: string): Promise<Respon
       env.DB.prepare('SELECT phone, name, last_text, last_at, lead FROM contacts ORDER BY last_at DESC LIMIT 5'),
     ]);
     const st = (s1.results[0] ?? {}) as Record<string, number>;
-    return html(dashboardPage(user, { needs: st.needs ?? 0, leads7: st.leads7 ?? 0, chatsToday: st.today ?? 0, team: st.team ?? 0, recent: s2.results as never, canInbox: can(user, 'inbox'), canTeam: can(user, 'team') }));
+    let biz: { live: number; due: number; month: number } | undefined;
+    if (can(user, 'clients')) {
+      const ms = new Date(t0 + 2 * 3600_000); const monthStart = Date.UTC(ms.getUTCFullYear(), ms.getUTCMonth(), 1) - 2 * 3600_000;
+      const b = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM subscriptions) AS live, (SELECT COUNT(*) FROM subscriptions WHERE paid_until <= ?1) AS due, (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND COALESCE(settled_at, created_at) >= ?2) AS month").bind(t0 + SOON, monthStart).first<{ live: number; due: number; month: number }>();
+      biz = { live: b?.live ?? 0, due: b?.due ?? 0, month: b?.month ?? 0 };
+    }
+    return html(dashboardPage(user, { needs: st.needs ?? 0, leads7: st.leads7 ?? 0, chatsToday: st.today ?? 0, team: st.team ?? 0, recent: s2.results as never, canInbox: can(user, 'inbox'), canTeam: can(user, 'team'), biz }));
   }
 
   if (p === '/Ctrl/inbox') return need('inbox') ?? html(inboxPage(user));
@@ -518,6 +704,12 @@ async function ctrl(req: Request, env: Env, url: URL, p: string): Promise<Respon
     }
   }
 
+  // ----- clients, subscriptions, payments -----
+  if (p === '/Ctrl/clients' || p.startsWith('/Ctrl/clients/') || p === '/Ctrl/subs' || p === '/Ctrl/payments' || p === '/Ctrl/payments.csv') {
+    const no = need('clients'); if (no) return no;
+    return await clientsAdmin(req, env, url, p, user, post);
+  }
+
   // ----- my account -----
   if (p === '/Ctrl/account') {
     const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND expires_at > ?').bind(user.id, now()).first<{ n: number }>();
@@ -560,7 +752,8 @@ async function ctrl(req: Request, env: Env, url: URL, p: string): Promise<Respon
   if (p === '/Ctrl/api/counts') {
     if (!can(user, 'inbox')) return json({ needs: 0 });
     const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM contacts WHERE status = 'open' AND mode = 'human' AND last_human_at < last_in_at").first<{ n: number }>();
-    return json({ needs: r?.n ?? 0 });
+    const due = can(user, 'clients') ? await env.DB.prepare('SELECT COUNT(*) AS n FROM subscriptions WHERE paid_until <= ?').bind(now() + SOON).first<{ n: number }>() : null;
+    return json({ needs: r?.n ?? 0, due: due?.n ?? 0 });
   }
   if (p.startsWith('/Ctrl/api/')) {
     const no = need('inbox'); if (no) return no;
