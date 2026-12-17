@@ -644,11 +644,25 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
 
 export type AiIntent = 'smalltalk' | 'info' | 'website' | 'bot' | 'app' | 'video' | 'human';
 
+/** What the price flyers list beyond the headline prices (the AI may quote these; nothing else). */
+const BOT_FEATURES: Record<string, string> = {
+  assistant: 'Photo catalogue, smart auto-replies, team inbox for your staff (up to 3), assign chats to staff, customer labels & notes, trigger-word FAQ answers',
+  sales: 'Everything in WhatsApp Assistant, plus cart & checkout, EcoCash/card/cash, order fulfilment, stock & order tracking, sales records & reports',
+  ai: 'Everything in Sales Bot, plus understands any wording, learns your documents, recommends products, smart follow-ups, chat summaries',
+  enterprise: 'Custom business workflows, many numbers & branches, ERP & CRM integrations, custom AI agents, advanced analytics, custom dashboards',
+};
+const EXTRAS_FACTS =
+  `EVERY BOT INCLUDES: its own WhatsApp number, its own admin portal, hand-over to the owner when needed, English & Shona, hosting & updates included, and the number setup done by Hovina. Hovina builds it, runs it and looks after it.\n` +
+  `BOT EXTRAS AND NO SURPRISES: a website with your bot from $60; promo messages you send cost Meta's fee (Meta charges it, Hovina does not set it); chats that customers start are free; the monthly plan can be cancelled any time.\n` +
+  `WEBSITE EXTRAS: inbox in your admin portal +$30; extra email address +$5; care plan (changes & help) $10 a month. The only yearly cost is your domain name, which is registered in your name; hosting is free, always. Every website has a WhatsApp line where customers reach you and looks great on every phone.`;
+/** Prices (in US dollars) the AI may quote: the plans plus the extras on the flyers. */
+const EXTRA_PRICES = ['30', '5', '10', '60'];
+
 /** The plans and packages as plain facts for the AI, built from the same data the bot sells from (so they never drift apart). */
 export function offerFacts(): string {
-  const bots = PLANS.map((p) => `  • ${p.name}: ${p.price}. ${p.body}`).join('\n');
+  const bots = PLANS.map((p) => `  • ${p.name}: ${p.price}. ${BOT_FEATURES[p.id] ?? p.body}`).join('\n');
   const webs = WEB_PLANS.map((p) => `  • ${p.name}: ${p.price}. Includes: ${(p.all ?? p.points).join(', ')}.`).join('\n');
-  return `WHATSAPP BOT PLANS (setup fee paid once, then a monthly fee that only starts when the bot is live):\n${bots}\n\nWEBSITE PACKAGES (once-off, no monthly hosting fees):\n${webs}`;
+  return `WHATSAPP BOT PLANS (setup fee paid once, then a monthly fee that only starts when the bot is live):\n${bots}\n\nWEBSITE PACKAGES (once-off, no monthly hosting fees):\n${webs}\n\n${EXTRAS_FACTS}`;
 }
 export interface AiAnswer { intent: AiIntent; reply: string }
 
@@ -673,7 +687,7 @@ export function parseAi(raw: string): AiAnswer | null {
 }
 
 /** A reply the AI may send: short, no prices or links we don't have. */
-const ALLOWED_PRICES = new Set([...PLANS, ...WEB_PLANS].flatMap((p) => [...p.price.matchAll(/\$(\d+(?:\.\d+)?)/g)].map((m) => String(Number(m[1])))));
+const ALLOWED_PRICES = new Set([...PLANS, ...WEB_PLANS].flatMap((p) => [...p.price.matchAll(/\$(\d+(?:\.\d+)?)/g)].map((m) => String(Number(m[1])))).concat(EXTRA_PRICES));
 export function safeAiReply(reply: string): boolean {
   if (reply.length > 700) return false;
   const prices = reply.match(/(?:\$|usd\s?|us\$)\s?(\d[\d,.]*)/gi) ?? [];

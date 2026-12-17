@@ -14,6 +14,7 @@ ${offerFacts()}
 
 - Web applications and systems, Enterprise bots, and animated explainer videos and adverts are priced on what is needed (a person gives the quote).
 - Every website includes an info@ email delivered to WhatsApp, free hosting, and one month of free support. A website is yours.
+- To start a bot: text BOT to 078 757 6767.
 - Bots Sales Bot and above let the owner's customers order and pay with EcoCash, card or cash; WhatsApp Assistant is catalogue, smart replies and a team inbox without checkout.
 - Bots speak English and Shona (the AI Bot understands any wording and learns the owner's documents).
 - How getting a bot works: text BOT here, say what the business is and what the bot should do, we suggest a plan, and the owner can pay the setup fee by EcoCash right here in this chat. Then we need: company documents (to register the business with Meta and for EcoCash, if not already done) and a new SIM card for the bot's own number. Hovina does the whole setup. The monthly fee starts once the bot is live.
