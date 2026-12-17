@@ -373,7 +373,7 @@ export function botNeeds(planId?: string | null): string[] {
 }
 const howBot = (planId?: string | null) =>
   "Here's how it works 👇\n\n" +
-  `We set up a WhatsApp bot on its own number, linked to your products and company info. Customers can browse, enquire${planId === 'sales' || planId === 'ai' ? ', place orders and pay' : ''}, and you get the notifications on your phone and on your web dashboard.\n\n` +
+  `We set up a WhatsApp bot on its own number, linked to your products and company info. Customers can ${planId === 'sales' || planId === 'ai' ? 'browse, enquire, place orders and pay' : 'browse and enquire'}, and you get the notifications on your phone and on your web dashboard.\n\n` +
   '*What we need from you:*\n' + botNeeds(planId).map((n) => `• ${n}`).join('\n') + '\n\n' +
   'We do the whole setup, and start as soon as we have these ✅';
 const HOW_WEB =
