@@ -242,7 +242,10 @@ const EXAMPLES: Partial<Record<PlanId, { file: string; caption: string }>> = {
 
 const PAY_BTN = (id: string): Btn => ({ id: `choose_${id}`, title: 'Pay with EcoCash' });
 /** "Pay & start" (EcoCash right here) and "Talk to a consultant" for people who need a human before paying. "Let's talk" plans have no price to pay, so they only get the person. */
-const payOrTalk = (p: AnyPlan): Btn[] => (setupFee(p) == null ? [TALK] : [PAY_BTN(p.id), TALK]);
+/** The consultant button on a plan card remembers which plan it was on (human_sales), so the team's alert can say so. */
+const talkOn = (p: AnyPlan): Btn => ({ id: `human_${p.id}`, title: TALK.title });
+const talkTap = (id?: string) => id === 'human' || !!id?.startsWith('human_');
+const payOrTalk = (p: AnyPlan): Btn[] => (setupFee(p) == null ? [talkOn(p)] : [PAY_BTN(p.id), talkOn(p)]);
 
 function plansCarousel(web = false): Reply {
   return {
@@ -384,9 +387,7 @@ function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
   return {
     replies: askNumber(p, fee, false, `Great choice! 🙌 You picked the *${p.name}*.\n\n`),
     patch,
-    alert: 'plan chosen',
-    summary: intakeSummary({ ...c, ...patch }),
-    why: 'plan chosen: asking for the EcoCash number',
+    why: 'plan chosen: asking for the EcoCash number',     // no alert yet: the team is told once, when it is paid (or when they ask for a consultant)
   };
 }
 
@@ -471,7 +472,12 @@ function startIntake(c: Contact, now: number, source: string): Decision {
 function intake(c: Contact, m: Incoming, t: string, now: number): Decision | null {
   if (!c.intake_step || now - (c.intake_at ?? 0) > INTAKE_HOURS * HOUR) return null;
   if (m.kind === 'sticker' || m.kind === 'reaction' || (m.kind === 'text' && PLEASANTRIES.test(t))) return { replies: [], patch: {}, why: 'intake: pleasantry' };
-  if (has(t, HUMAN) || m.buttonId === 'human') return finishIntake(c, now);
+  if (has(t, HUMAN) || talkTap(m.buttonId)) {
+    const d = finishIntake(c, now);
+    const asked = m.buttonId?.startsWith('human_') ? planOf(m.buttonId.slice(6)) : undefined;
+    if (asked && d.summary) d.summary += `\n🙋 Asked a consultant about: ${asked.name} (${asked.price})`;
+    return d;
+  }
   if (c.intake_step === 'pay_number' || c.intake_step === 'pay_wait') return payStep(c, m, now);
   if (c.intake_step === 'business') {
     if (m.kind !== 'text') return finishIntake(c, now);                       // a photo or voice note: let a person look
@@ -590,7 +596,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   if (has(t, HUMAN)) return handover(c, now, HUMAN_HOURS, 'asked for a person', { type: 'text', body: ackText(now) });
 
   // 6. Tapped a button from one of our answers.
-  if (m.buttonId === 'human') return handover(c, now, HUMAN_HOURS, 'asked for a person', { type: 'text', body: ackText(now) });
+  if (talkTap(m.buttonId)) return handover(c, now, HUMAN_HOURS, 'asked for a person', { type: 'text', body: ackText(now) });
   const st = m.buttonId ? START[m.buttonId] : undefined;
   if (st) {
     return handover(c, now, LEAD_HOURS, 'new lead', {
