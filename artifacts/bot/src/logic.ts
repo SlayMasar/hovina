@@ -72,7 +72,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+
 const has = (t: string, words: string[]) => words.some((w) => (w.includes(' ') ? t.includes(w) : new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(t)));
 
 const PLEASANTRIES = /^(ok(ay)?|k|kk|sure|cool|great|nice|alright|alright then|noted|thanks?|thank you( so much| very much)?|thanx|thx|ty|ndatenda|maita basa|tatenda|appreciated|perfect|good|fine|yes thanks|will do|👍|🙏|👌|❤️|😊|🙂|👍🏽|👍🏾|🙏🏽|🙏🏾)[ .!🙏👍]*$/u;
-const HUMAN = ['talk to a person', 'talk to someone', 'speak to', 'real person', 'human', 'agent', 'call me', 'phone me', 'can i call', 'manager', 'representative', 'someone help', 'customer care', 'whatsapp me'];
+const HUMAN = ['consultant', 'talk to a person', 'talk to someone', 'speak to', 'real person', 'human', 'agent', 'call me', 'phone me', 'can i call', 'manager', 'representative', 'someone help', 'customer care', 'whatsapp me'];
 const LEAD_PHRASE = /^hi hovina,? i'?d like (a |an )?(.+)$/;
 
 const PRICES =
@@ -376,7 +376,7 @@ function askNumber(p: AnyPlan, fee: number, again = false, intro = ''): Reply[] 
   const head = again
     ? "That doesn't look like an EcoCash number. EcoCash numbers start with 077 or 078 🙂\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567*."
     : `To get started, the setup fee for the *${p.name}* is *${usd(fee)}*${month ? ` (the ${usd(month)}/month only starts once it is live)` : ''}. We'll send an EcoCash payment request to your phone.\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567* 👇`;
-  return [{ type: 'buttons', body: intro + head, buttons: [TALK] }];
+  return [{ type: 'text', body: intro + head }];
 }
 
 function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
@@ -437,7 +437,7 @@ export function paidAlert(c: Contact, link: string): string {
 
 export function payFailedReplies(c: Contact, reason: 'failed' | 'expired' | 'unavailable'): Reply[] {
   const head = reason === 'failed' ? "The EcoCash payment didn't go through (it was declined or cancelled)." : reason === 'expired' ? "We didn't get an approval on your phone in time." : "We couldn't send the EcoCash request just now.";
-  return [{ type: 'buttons', body: `${head} 😕\n\nSend your EcoCash number again to retry (*${usd(c.pay_amount ?? 0)}*), or talk to a consultant.`, buttons: [TALK] }];
+  return [{ type: 'text', body: `${head} 😕\n\nSend your EcoCash number again to retry (*${usd(c.pay_amount ?? 0)}*).` }];
 }
 
 export function intakeSummary(c: Contact): string {

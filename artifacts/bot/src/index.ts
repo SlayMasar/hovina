@@ -220,7 +220,7 @@ async function settlePayment(env: Env, siteBase: string, phone: string, by: 'cus
   const t = now();
   if (status === 'pending' && t - (c.pay_at ?? t) > PAY_EXPIRES) status = 'failed';
   if (status === 'pending') {
-    if (by === 'customer') await deliver(env, phone, { type: 'buttons', body: `⏳ Still waiting for your approval. Check your phone for the EcoCash prompt and enter your PIN.\n\nNo prompt? Send a different EcoCash number, or talk to a consultant.`, buttons: [{ id: 'human', title: 'Talk to a consultant' }] });
+    if (by === 'customer') await deliver(env, phone, { type: 'text', body: `⏳ Still waiting for your approval. Check your phone for the EcoCash prompt and enter your PIN.\n\nNo prompt? Send a different EcoCash number.` });
     return;
   }
   // Only one caller (the customer's message or the minute sweep) may settle it.
