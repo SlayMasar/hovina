@@ -39,6 +39,9 @@ export interface Contact {
   pay_at?: number | null;        // when the request was sent
   paid_at?: number | null;
   pay_nudged?: number | null;    // when the team was told they tapped pay but did not pay
+  pay_kind?: string | null;      // 'monthly' while paying a monthly fee in the chat
+  notes?: string | null;
+  blocked?: number;
 }
 
 export interface Incoming {
@@ -73,7 +76,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+
 const has = (t: string, words: string[]) => words.some((w) => (w.includes(' ') ? t.includes(w) : new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(t)));
 
 const PLEASANTRIES = /^(ok(ay)?|k|kk|sure|cool|great|nice|alright|alright then|noted|thanks?|thank you( so much| very much)?|thanx|thx|ty|ndatenda|maita basa|tatenda|appreciated|perfect|good|fine|yes thanks|will do|👍|🙏|👌|❤️|😊|🙂|👍🏽|👍🏾|🙏🏽|🙏🏾)[ .!🙏👍]*$/u;
-const HUMAN = ['consultant', 'talk to a person', 'talk to someone', 'speak to', 'real person', 'human', 'agent', 'call me', 'phone me', 'can i call', 'manager', 'representative', 'someone help', 'customer care', 'whatsapp me'];
+const HUMAN = ['consultant', 'talk to us', 'talk to a person', 'talk to someone', 'speak to', 'real person', 'human', 'agent', 'call me', 'phone me', 'can i call', 'manager', 'representative', 'someone help', 'customer care', 'whatsapp me'];
 const LEAD_PHRASE = /^hi hovina,? i'?d like (a |an )?(.+)$/;
 
 const PRICES =
@@ -386,8 +389,9 @@ const HOW_WEB =
   "• Shop or bookings: your products or services with prices, and company details so customers can pay by EcoCash\n\n" +
   'We do the build ✅';
 
-function askNumber(p: AnyPlan, fee: number, again = false, intro = ''): Reply[] {
+function askNumber(p: AnyPlan, fee: number, again = false, intro = '', monthly = false): Reply[] {
   const month = monthlyOf(p);
+  if (monthly && !again) return [{ type: 'text', body: `${intro}Your *${p.name}* monthly fee is *${usd(fee)}*. We'll send an EcoCash payment request to your phone.\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567* 👇` }];
   const head = again
     ? "That doesn't look like an EcoCash number. EcoCash numbers start with 077 or 078 🙂\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567*."
     : `To get started, the setup fee for the *${p.name}* is *${usd(fee)}*${month ? ` (the ${usd(month)}/month only starts once it is live)` : ''}. We'll send an EcoCash payment request to your phone.\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567* 👇`;
@@ -395,7 +399,7 @@ function askNumber(p: AnyPlan, fee: number, again = false, intro = ''): Reply[] 
 }
 
 function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
-  const patch = { intake_chosen: p.id, intake_step: 'pay_number', intake_at: now, pay_plan: p.id, pay_amount: fee, pay_phone: null, pay_ref: null, pay_poll: null, pay_at: null, pay_nudged: null };
+  const patch = { intake_chosen: p.id, intake_step: 'pay_number', intake_at: now, pay_plan: p.id, pay_amount: fee, pay_phone: null, pay_ref: null, pay_poll: null, pay_at: null, pay_nudged: null, pay_kind: null };
   return {
     replies: askNumber(p, fee, false, `Great choice! 🙌 You picked the *${p.name}*.\n\n`),
     patch,
@@ -405,11 +409,12 @@ function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
 
 /** The pay_number / pay_wait steps. A question (or a request for a person) goes to the team, as everywhere else. */
 function payStep(c: Contact, m: Incoming, now: number): Decision | null {
-  const p = planOf(c.pay_plan);
-  const fee = c.pay_amount ?? (p ? setupFee(p) : null);
+  const monthly = c.pay_kind === 'monthly';
+  const p = planOf(c.pay_plan) ?? (monthly ? { id: c.pay_plan ?? 'custom', name: 'monthly plan', price: '', points: [] } : undefined);
+  const fee = c.pay_amount ?? (p && !monthly ? setupFee(p) : null);
   if (!p || fee == null) return finishIntake(c, now);
   if (m.kind !== 'text') {
-    if (m.buttonId === 'pay_change') return { replies: askNumber(p, fee), patch: { intake_step: 'pay_number', intake_at: now }, why: 'pay: change number' };
+    if (m.buttonId === 'pay_change') return { replies: askNumber(p, fee, false, '', monthly), patch: { intake_step: 'pay_number', intake_at: now }, why: 'pay: change number' };
     return m.kind === 'button' || m.kind === 'interactive' ? { replies: [], patch: {}, why: 'pay: ignored button' } : finishIntake(c, now);
   }
   const num = ecoNumber(m.text);
@@ -428,6 +433,26 @@ function payStep(c: Contact, m: Incoming, now: number): Decision | null {
 }
 
 /** After the money arrives: thank them and hand the chat to the team (the build itself is done by hand). */
+/** "Pay now" on the monthly reminder: ask for the EcoCash number for this month's fee (the same steps as the setup fee). */
+export function startMonthlyPay(c: Contact, plan: string, amount: number, now: number): Decision {
+  const p = planOf(plan) ?? { id: plan, name: 'monthly plan', price: '', points: [] };
+  return {
+    replies: askNumber(p, amount, false, '', true),
+    patch: { mode: 'bot', human_until: 0, intake_step: 'pay_number', intake_at: now, pay_plan: plan, pay_amount: amount, pay_kind: 'monthly', pay_phone: null, pay_ref: null, pay_poll: null, pay_at: null, pay_nudged: now },
+    why: 'monthly: asking for the EcoCash number',
+  };
+}
+
+/** A monthly fee arrived: thank them with the new date, back to the team's normal handling. */
+export function monthlyPaidDecision(c: Contact, now: number, paidUntil: string): Decision {
+  const p = planOf(c.pay_plan);
+  return {
+    replies: [{ type: 'text', body: `✅ Payment received: *${usd(c.pay_amount ?? 0)}* for your ${p?.name ?? 'monthly plan'}. Thank you! 🎉\n\nYou're paid up until *${paidUntil}*.` }],
+    patch: { intake_step: null, pay_kind: null, mode: 'human', handover_at: now, human_until: now + HUMAN_HOURS * HOUR, ack_sent: 1, welcomed_at: now },
+    why: 'monthly paid',
+  };
+}
+
 export function paidDecision(c: Contact, now: number): Decision {
   const p = planOf(c.pay_plan);
   const web = isWeb(c.pay_plan);

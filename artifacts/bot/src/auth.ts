@@ -9,6 +9,7 @@ import type { Env } from './types.ts';
 export const PERMISSIONS: { key: string; label: string; desc: string }[] = [
   { key: 'inbox', label: 'Inbox', desc: 'Read WhatsApp chats, reply, take over from the bot and hand back' },
   { key: 'ad_links', label: 'Ad links & leads', desc: 'See the ad links and how many leads each one brought' },
+  { key: 'clients', label: 'Clients & payments', desc: 'See clients, record payments (EcoCash, cash, bank), manage monthly subscriptions and send reminders' },
   { key: 'team', label: 'Team', desc: 'Add and remove team members and change their permissions' },
 ];
 export const PERM_KEYS = PERMISSIONS.map((p) => p.key);

@@ -77,13 +77,14 @@ export function messagePage(title: string, body: string, botNumber: string): str
 }
 
 // ---------- dashboard ----------
-export function dashboardPage(user: AdminUser, d: { needs: number; leads7: number; chatsToday: number; team: number; recent: { phone: string; name: string | null; last_text: string | null; last_at: number; lead: number }[]; canInbox: boolean; canTeam: boolean }): string {
+export function dashboardPage(user: AdminUser, d: { needs: number; leads7: number; chatsToday: number; team: number; recent: { phone: string; name: string | null; last_text: string | null; last_at: number; lead: number }[]; canInbox: boolean; canTeam: boolean; biz?: { live: number; due: number; month: number } }): string {
   const hour = (new Date(Date.now() + 2 * 3600_000)).getUTCHours();
   const hi = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const stat = (k: string, v: number, href: string, hot = false) => `<a class="stat${hot ? ' hot' : ''}" href="${href}"><div class="k">${k}</div><div class="v">${v}</div></a>`;
   const body = `
 <div class="grid stats">
 ${d.canInbox ? stat('Needs a reply', d.needs, '/Ctrl/inbox', d.needs > 0) + stat('New leads · 7 days', d.leads7, '/Ctrl/inbox?f=leads') + stat('Chats today', d.chatsToday, '/Ctrl/inbox?f=all') : ''}
+${d.biz ? stat('Money in this month ($)', Math.round(d.biz.month), '/Ctrl/payments') + stat('Live subscriptions', d.biz.live, '/Ctrl/subs') + stat('Monthly fees due in 3 days', d.biz.due, '/Ctrl/subs', d.biz.due > 0) : ''}
 ${d.canTeam ? stat('Team members', d.team, '/Ctrl/team') : ''}
 </div>
 ${d.canInbox ? `<div class="card" style="margin-top:18px"><h2>Latest chats</h2><p class="sub">The five most recent WhatsApp conversations.</p>

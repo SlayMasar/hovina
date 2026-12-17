@@ -118,6 +118,9 @@ const ICONS = {
   links: I('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
   team: I('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>'),
   account: I('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+  clients: I('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2.5"/><path d="M5.5 16.5a3.5 3.5 0 0 1 7 0M14 9h4M14 13h4"/>'),
+  subs: I('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 15l2.5 2.5L16 13"/>'),
+  money: I('<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 9v6M18 9v6"/>'),
 };
 
 /** The admin menu. A new feature adds a line here with the permission it needs. */
@@ -125,6 +128,9 @@ const NAV: { group: string; items: { href: string; label: string; icon: keyof ty
   { group: 'Overview', items: [{ href: '/Ctrl', label: 'Dashboard', icon: 'home' }] },
   { group: 'Customers', items: [
     { href: '/Ctrl/inbox', label: 'Inbox', icon: 'inbox', perm: 'inbox', badge: 'needs' },
+    { href: '/Ctrl/clients', label: 'Clients', icon: 'clients', perm: 'clients' },
+    { href: '/Ctrl/subs', label: 'Subscriptions', icon: 'subs', perm: 'clients', badge: 'due' },
+    { href: '/Ctrl/payments', label: 'Payments', icon: 'money', perm: 'clients' },
     { href: '/Ctrl/links', label: 'Ad links & leads', icon: 'links', perm: 'ad_links' },
   ] },
   { group: 'Admin', items: [
@@ -178,7 +184,7 @@ const SHELL_JS = (inbox: boolean) => `
   var lastNeeds=null;
   function beep(){try{var a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.18);}catch(_){}}
   function counts(){fetch('/Ctrl/api/counts').then(function(r){return r.ok?r.json():null}).then(function(j){if(!j)return;var n=j.needs||0;
-    document.querySelectorAll('[data-badge=needs]').forEach(function(b){b.textContent=n;b.hidden=!n;});document.getElementById('mdot').style.display=n?'block':'none';
+    document.querySelectorAll('[data-badge=needs]').forEach(function(b){b.textContent=n;b.hidden=!n;});var dd=j.due||0;document.querySelectorAll('[data-badge=due]').forEach(function(b){b.textContent=dd;b.hidden=!dd;});document.getElementById('mdot').style.display=n?'block':'none';
     if(lastNeeds!==null&&n>lastNeeds){beep();if(window.Notification&&Notification.permission==='granted')new Notification('Hovina: a customer is waiting',{body:n+' chat'+(n>1?'s':'')+' need a reply'});}
     lastNeeds=n;document.title=(n?'('+n+') ':'')+document.title.replace(/^\\(\\d+\\) /,'');}).catch(function(){});}
   counts();setInterval(counts,8000);` : ''}
