@@ -272,6 +272,17 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('a bot question outside the flow: answer + See plans & prices / Talk to a consultant, no hand-over', [bi.replies[0].type === 'buttons' && bi.replies[0].buttons.map((b) => b.id), bi.patch.mode, bi.patch.lead], [['start_bot', 'human'], undefined, 1]);
   eq('an info answer is just the answer', [aiDecision(fresh(), { intent: 'info', reply: 'We work Monday to Saturday, 8am to 6pm.' }, T0, decide(fresh(), text('hmm'), T0)).why, parseAi('{"intent":"info","reply":"ok"}')?.intent], ['ai: info', 'info']);
 }
+{
+  const f = decide(fresh(), text('hmm'), T0);
+  const pr = aiDecision(fresh(), { intent: 'prices', reply: 'Sure, here are our plans.' }, T0, f);
+  eq('"how much": a line, then the plan cards, and the cards work (plans step, no hand-over)', [pr.replies[0].type, pr.replies[1].type, pr.patch.intake_step, pr.patch.mode, pr.alert], ['text', 'carousel', 'plans', undefined, undefined]);
+  const pw = aiDecision(fresh(), { intent: 'prices_web', reply: 'Here are our website packages.' }, T0, f);
+  eq('website prices: the website package cards', [pw.replies[1].type, pw.patch.intake_step, pw.patch.interest], ['carousel', 'web_plans', 'website']);
+  const afterCards = apply(fresh(), pr.patch);
+  eq('…and tapping Pay with EcoCash on those cards starts the payment', decide(afterCards, { kind: 'button', text: 'Pay with EcoCash', buttonId: 'choose_sales' }, T0 + 1000).why, 'plan chosen: asking for the EcoCash number');
+  const dm = aiDecision(fresh(), { intent: 'demo', reply: 'Here is a short demo of a shop bot.' }, T0, f);
+  eq('demo: the demo video, then See plans & prices / Talk to a consultant', [dm.replies[0].type === 'video' && dm.replies[0].link, dm.replies[1].type === 'buttons' && dm.replies[1].buttons.map((b) => b.id), dm.patch.mode], ['https://hovina.co.zw/bot-plans/sales-bot-demo.mp4', ['start_bot', 'human'], undefined]);
+}
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
 eq('greeting name: a company in capitals is skipped', first({ name: 'KAYDERN HOLDINGS' }), '');

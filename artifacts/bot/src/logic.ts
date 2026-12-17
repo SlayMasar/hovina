@@ -368,11 +368,12 @@ const HOW_BOT =
   'We do the setup ✅';
 const HOW_WEB =
   "Here's how it works 👇\n\n" +
-  'We design and build your website and put it online, free hosting included.\n\n' +
+  'We design and build your website, send you a preview link to look at on your phone, make your changes, then put it online with free hosting.\n\n' +
   '*What we need from you:*\n' +
-  '• Your business name, logo and a few photos\n' +
-  '• What to put on it: services, prices, contact details\n' +
-  '• Company documents, only if you want EcoCash or card payments on the site\n\n' +
+  '• Your business name, logo (if you have one) and photos\n' +
+  '• What to say: about, services, prices, contact details and where you are\n' +
+  '• Sites or colours you like for the look\n' +
+  "• Shop or bookings: your products or services with prices, and company details so customers can pay by EcoCash\n\n" +
   'We do the build ✅';
 
 function askNumber(p: AnyPlan, fee: number, again = false, intro = ''): Reply[] {
@@ -642,7 +643,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
 
 // ---------- AI (Cloudflare Workers AI) ----------
 
-export type AiIntent = 'smalltalk' | 'info' | 'website' | 'bot' | 'app' | 'video' | 'human';
+export type AiIntent = 'smalltalk' | 'info' | 'website' | 'bot' | 'app' | 'video' | 'human' | 'prices' | 'prices_web' | 'demo';
 
 /** What the price flyers list beyond the headline prices (the AI may quote these; nothing else). */
 const BOT_FEATURES: Record<string, string> = {
@@ -655,6 +656,29 @@ const EXTRAS_FACTS =
   `EVERY BOT INCLUDES: its own WhatsApp number, its own admin portal, hand-over to the owner when needed, English & Shona, hosting & updates included, and the number setup done by Hovina. Hovina builds it, runs it and looks after it.\n` +
   `BOT EXTRAS AND NO SURPRISES: a website with your bot from $60; promo messages you send cost Meta's fee (Meta charges it, Hovina does not set it); chats that customers start are free; the monthly plan can be cancelled any time.\n` +
   `WEBSITE EXTRAS: inbox in your admin portal +$30; extra email address +$5; care plan (changes & help) $10 a month. The only yearly cost is your domain name, which is registered in your name; hosting is free, always. Every website has a WhatsApp line where customers reach you and looks great on every phone.`;
+/** How a job goes from "yes" to handover, in plain steps (what we need, what Hovina does). Kept free of technical detail on purpose. */
+const PROCESS_FACTS =
+  `HOW WE WORK, STEP BY STEP (what to tell a customer who asks "how does it work", "what do you need from me", "what happens after I pay"):\n` +
+  `WHATSAPP BOT (any plan):\n` +
+  `  1. They pick a plan in this chat and pay the setup fee by EcoCash.\n` +
+  `  2. We need from them: company documents (to register the business with Meta and for EcoCash, if not already done), a new SIM card for the bot's own number, their products or services with prices and photos, business details (hours, location, delivery), and their most common customer questions with answers.\n` +
+  `  3. We then: register the business with Meta, set up the bot on its own number, load their products and info, set up the replies (and for Sales Bot and above the orders and EcoCash payments), set up the hand-over to them, and give them their admin portal and phone notifications.\n` +
+  `  4. We test it with them, then it goes live. The monthly fee starts once it is live.\n` +
+  `  5. Handover: they get their admin portal login and a short guide; Hovina hosts it and keeps it updated.\n` +
+  `LANDING PAGE (one page) and BUSINESS WEBSITE (up to 5 pages):\n` +
+  `  1. They pick a package and pay the once-off price by EcoCash.\n` +
+  `  2. We need: business name, logo if they have one, photos, what to say (about, services, prices, contact details, map location), their WhatsApp number, phone and email, and any sites or colours they like for the look.\n` +
+  `  3. We then: design and build it, send a preview link to look at on their phone, make their changes, add the contact form and WhatsApp button, set up the info@ email that reaches their WhatsApp, and get it showing on Google.\n` +
+  `  4. We put it online on free hosting; their domain name is registered in their name.\n` +
+  `  5. Handover: they get the live site and one month of free support.\n` +
+  `E-COMMERCE OR BOOKING WEBSITE (sells products or takes bookings, like a shop or a service business with online booking):\n` +
+  `  1. They pay the once-off price by EcoCash.\n` +
+  `  2. We need: everything for a business website, plus their products or services with prices and photos, how they work (opening hours, delivery or booking rules), and company details so customers can pay by EcoCash.\n` +
+  `  3. We then: build the shop or booking pages, set up checkout with EcoCash, card or cash, set up their admin portal (orders and stock, or bookings), test a real payment with them.\n` +
+  `  4. It goes live, and we show them how to use the admin portal.\n` +
+  `  5. Handover: one month of free support.\n` +
+  `WEB APPLICATION OR SYSTEM (portal, dashboard, management system): every one is different, so a person talks through what they need first and gives a quote. In general: we agree what it must do, build it in stages with previews to try, test it, put it live, and show them how to use it. Do not promise anything specific; send them to a person for the quote.\n` +
+  `ANIMATED VIDEO OR ADVERT: priced on what is needed; a person asks what they want and gives a quote.\n`;
 /** Prices (in US dollars) the AI may quote: the plans plus the extras on the flyers. */
 const EXTRA_PRICES = ['30', '5', '10', '60'];
 
@@ -662,7 +686,7 @@ const EXTRA_PRICES = ['30', '5', '10', '60'];
 export function offerFacts(): string {
   const bots = PLANS.map((p) => `  • ${p.name}: ${p.price}. ${BOT_FEATURES[p.id] ?? p.body}`).join('\n');
   const webs = WEB_PLANS.map((p) => `  • ${p.name}: ${p.price}. Includes: ${(p.all ?? p.points).join(', ')}.`).join('\n');
-  return `WHATSAPP BOT PLANS (setup fee paid once, then a monthly fee that only starts when the bot is live):\n${bots}\n\nWEBSITE PACKAGES (once-off, no monthly hosting fees):\n${webs}\n\n${EXTRAS_FACTS}`;
+  return `WHATSAPP BOT PLANS (setup fee paid once, then a monthly fee that only starts when the bot is live):\n${bots}\n\nWEBSITE PACKAGES (once-off, no monthly hosting fees):\n${webs}\n\n${EXTRAS_FACTS}\n\n${PROCESS_FACTS}`;
 }
 export interface AiAnswer { intent: AiIntent; reply: string }
 
@@ -681,7 +705,7 @@ export function parseAi(raw: string): AiAnswer | null {
     const j = JSON.parse(m[0]) as { intent?: string; reply?: string };
     const intent = String(j.intent ?? '').toLowerCase() as AiIntent;
     const reply = String(j.reply ?? '').trim();
-    if (!['smalltalk', 'info', 'website', 'bot', 'app', 'video', 'human'].includes(intent) || !reply) return null;
+    if (!['smalltalk', 'info', 'website', 'bot', 'app', 'video', 'human', 'prices', 'prices_web', 'demo'].includes(intent) || !reply) return null;
     return { intent, reply };
   } catch { return null; }
 }
@@ -703,6 +727,25 @@ export function safeAiReply(reply: string): boolean {
 const IN_FLOW = ['plans', 'web_plans', 'pay_number'];
 export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallback: Decision): Decision {
   if (!ai || !safeAiReply(ai.reply)) return fallback;
+  if (ai.intent === 'prices' || ai.intent === 'prices_web') {
+    // They asked how much: show the plan cards (with Pay with EcoCash / Talk to a consultant) and carry on from there.
+    const web = ai.intent === 'prices_web';
+    return {
+      replies: [{ type: 'text', body: ai.reply }, plansCarousel(web)],
+      patch: { intake_step: web ? 'web_plans' : 'plans', intake_at: now, lead: 1, interest: c.interest ?? (web ? 'website' : 'bot'), source: c.source ?? `chat: ${web ? 'website' : 'bot'}`, ...(inHumanMode(c, now) ? { mode: 'bot', human_until: 0 } : {}) },
+      why: `ai: ${ai.intent}`,
+    };
+  }
+  if (ai.intent === 'demo') {
+    // They asked to see it: send the demo video of a shop bot, then offer the plans.
+    const ex = EXAMPLES.sales!;
+    return {
+      replies: [{ type: 'video', link: `${SITE}/bot-plans/${ex.file}`, caption: ex.caption }, { type: 'buttons', body: ai.reply, buttons: [{ id: 'start_bot', title: 'See plans & prices' }, TALK] }],
+      patch: { lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', welcomed_at: now },
+      alert: inHumanMode(c, now) ? 'waiting' : undefined,
+      why: 'ai: demo',
+    };
+  }
   // A question in the middle of the plans or the payment: answer it and keep their place (a person only if the AI says so).
   const mid = c.intake_step && IN_FLOW.includes(c.intake_step) && ai.intent !== 'human';
   if (mid) {
