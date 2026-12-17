@@ -1,7 +1,7 @@
 // Run: pnpm --filter @workspace/bot test   (or: node artifacts/bot/test/logic.test.ts)
 // The Hovina bot's rules: when it speaks, when it stays quiet, when it hands over to a person.
 declare const process: { exit(code: number): never };
-import { nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
+import { botNeeds, nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -287,6 +287,14 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const st = decide(fresh(), text('bot'), T0);
   const b = st.replies[0].type === 'text' ? st.replies[0].body : '';
   eq('BOT: the friendly first question, no name, one question, an example each for selling, a service and a digital product', [b.startsWith("Hi 👋 I was hoping you'd drop by!"), !/\bwe\b/i.test(b), b.includes('\n• "I run a clothing shop in Harare"\n• "I offer catering in Mutare"\n• "I want a bot to help my kids learn Chinese"'), b.includes('Tanya'), b.includes('where are you based?'), b.includes('clothing shop'), b.includes('catering'), b.includes('learn Chinese'), st.patch.intake_step], [true, true, true, false, true, true, true, true, 'business']);
+}
+{
+  const a1 = botNeeds('assistant').join(' | '), s1 = botNeeds('sales').join(' | '), a3 = botNeeds('ai').join(' | ');
+  eq('Assistant ($100) needs no EcoCash papers: certificate, SIM or a number not on WhatsApp, products, hours', [/EcoCash/.test(a1), /registration certificate/.test(a1), /not already on WhatsApp/.test(a1), /prices and photos/.test(a1), /opening hours/.test(a1), /train the assistant/.test(a1)], [false, true, true, true, true, true]);
+  eq('Sales Bot also needs EcoCash company details; AI Bot also its documents', [/EcoCash/.test(s1), /documents/.test(s1), /EcoCash/.test(a3), /documents \(price lists/.test(a3)], [true, false, true, true]);
+  const paidA = paidDecision(apply(fresh(), { pay_plan: 'assistant', pay_amount: 100 }), T0).replies[1];
+  const paidS = paidDecision(apply(fresh(), { pay_plan: 'sales', pay_amount: 200 }), T0).replies[1];
+  eq('the after-payment message lists the needs for the plan paid for (and only Sales/AI mention paying in chat)', [paidA.type === 'text' && /EcoCash/.test(paidA.body), paidA.type === 'text' && /place orders/.test(paidA.body), paidS.type === 'text' && /EcoCash/.test(paidS.body), paidS.type === 'text' && /place orders and pay/.test(paidS.body)], [false, false, true, true]);
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');

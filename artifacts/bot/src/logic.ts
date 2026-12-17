@@ -359,13 +359,23 @@ export function ecoNumber(text: string): string | null {
 }
 export const localNumber = (p: string) => '0' + p.replace(/^263/, '');
 
-const HOW_BOT =
+/** What a client must send us, by plan. The Assistant needs no EcoCash papers (customers do not pay inside the chat); Sales Bot and above do; the AI Bot also needs documents to learn from. */
+export function botNeeds(planId?: string | null): string[] {
+  const base = [
+    'Your company registration certificate (to register your business with Meta)',
+    "A new SIM card for the bot's own WhatsApp number (or any of your phone numbers that's not already on WhatsApp)",
+    'Your products list with prices and photos (the catalogue on your current WhatsApp is a good start)',
+    'Your opening hours, location and the questions customers ask most, and other info you think we should train the assistant to be able to answer',
+  ];
+  if (planId === 'sales' || planId === 'ai') base.splice(1, 0, 'Your company details for EcoCash, so customers can pay you inside the chat');
+  if (planId === 'ai') base.push('Your documents (price lists, policies, FAQs) for the AI to learn from');
+  return base;
+}
+const howBot = (planId?: string | null) =>
   "Here's how it works 👇\n\n" +
-  'We set up a WhatsApp bot on its own number, linked to your products and company info. Customers can browse, enquire and place orders, and you get the notifications on your phone and on your web dashboard.\n\n' +
-  '*What we need from you:*\n' +
-  '• Company documents, to register your business with Meta and for EcoCash (if you don\'t have these set up already)\n' +
-  '• A new SIM card to connect the bot to\n\n' +
-  'We do the setup ✅';
+  `We set up a WhatsApp bot on its own number, linked to your products and company info. Customers can ${planId === 'sales' || planId === 'ai' ? 'browse, enquire, place orders and pay' : 'browse and enquire'}, and you get the notifications on your phone and on your web dashboard.\n\n` +
+  '*What we need from you:*\n' + botNeeds(planId).map((n) => `• ${n}`).join('\n') + '\n\n' +
+  'We do the whole setup, and start as soon as we have these ✅';
 const HOW_WEB =
   "Here's how it works 👇\n\n" +
   'We design and build your website, send you a preview link to look at on your phone, make your changes, then put it online with free hosting.\n\n' +
@@ -424,7 +434,7 @@ export function paidDecision(c: Contact, now: number): Decision {
   return {
     replies: [
       { type: 'text', body: `✅ Payment received: *${usd(c.pay_amount ?? 0)}* for the *${p?.name ?? 'plan'}*. Thank you! 🎉` },
-      { type: 'text', body: `${web ? HOW_WEB : HOW_BOT}\n\nSend what we need right here in this chat, and someone from Hovina will start your ${web ? 'website' : 'bot'} and reply shortly 🙌` },
+      { type: 'text', body: `${web ? HOW_WEB : howBot(c.pay_plan)}\n\nSend what we need right here in this chat, and someone from Hovina will start your ${web ? 'website' : 'bot'} and reply shortly 🙌` },
     ],
     patch: { intake_step: null, mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now, paid_at: now, lead: 1 },
     why: 'paid',
@@ -667,7 +677,7 @@ const PROCESS_FACTS =
   `HOW WE WORK, STEP BY STEP (what to tell a customer who asks "how does it work", "what do you need from me", "what happens after I pay"):\n` +
   `WHATSAPP BOT (any plan):\n` +
   `  1. They pick a plan in this chat and pay the setup fee by EcoCash.\n` +
-  `  2. We need from them: company documents (to register the business with Meta and for EcoCash, if not already done), a new SIM card for the bot's own number, their products or services with prices and photos, business details (hours, location, delivery), and their most common customer questions with answers.\n` +
+  `  2. We need from them, by plan (give the FULL list for the plan they ask about, never just the extra items). WhatsApp Assistant ($100): ${botNeeds('assistant').join('; ')}. Sales Bot ($200): ${botNeeds('sales').join('; ')}. AI Bot ($400): ${botNeeds('ai').join('; ')}. The Assistant never needs EcoCash papers (customers do not pay inside the chat).\n` +
   `  3. We then: register the business with Meta, set up the bot on its own number, load their products and info, set up the replies (and for Sales Bot and above the orders and EcoCash payments), set up the hand-over to them, and give them their admin portal and phone notifications.\n` +
   `  4. We test it with them, then it goes live. The monthly fee starts once it is live.\n` +
   `  5. Handover: they get their admin portal login and a short guide; Hovina hosts it and keeps it updated.\n` +
