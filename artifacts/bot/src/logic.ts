@@ -434,14 +434,14 @@ export function paidDecision(c: Contact, now: number): Decision {
 export function paidAlert(c: Contact, link: string): string {
   const p = planOf(c.pay_plan);
   return `💰 *PAID*: ${c.name ?? 'Someone'} (+${c.phone}) paid ${usd(c.pay_amount ?? 0)} (setup) for the *${p?.name ?? c.pay_plan}*\n` +
-    `\n${intakeSummary(c)}\n\n📱 EcoCash ${c.pay_phone ? localNumber(c.pay_phone) : ''}${c.pay_ref ? ` · ref ${c.pay_ref}` : ''}\n\nNext: get their ${isWeb(c.pay_plan) ? 'logo, photos and content' : 'documents and SIM'}.\nChat: ${link}`;
+    `📱 EcoCash ${c.pay_phone ? localNumber(c.pay_phone) : ''}${c.pay_ref ? ` · ref ${c.pay_ref}` : ''}\n\nNext: get their ${isWeb(c.pay_plan) ? 'logo, photos and content' : 'documents and SIM'}.\nChat: ${link}`;
 }
 
 /** The team's nudge: they tapped Pay with EcoCash an hour ago and nothing was paid. */
 export const NUDGE_AFTER = HOUR;
 export function nudgeAlert(c: Contact, link: string): string {
   const p = planOf(c.pay_plan);
-  return `⏳ *Tapped pay, no payment yet*: ${c.name ?? 'Someone'} (+${c.phone}) chose the *${p?.name ?? c.pay_plan}* (${usd(c.pay_amount ?? 0)} setup) and stopped${c.pay_phone ? ' after the EcoCash request' : ' before sending an EcoCash number'}.\n\n${intakeSummary(c)}\n\nFollow up: ${link}`;
+  return `⏳ *Tapped pay, no payment yet*: ${c.name ?? 'Someone'} (+${c.phone}) chose the *${p?.name ?? c.pay_plan}* (${usd(c.pay_amount ?? 0)} setup) and stopped${c.pay_phone ? ' after the EcoCash request' : ' before sending an EcoCash number'}.\n\nFollow up: ${link}`;
 }
 
 export function payFailedReplies(c: Contact, reason: 'failed' | 'expired' | 'unavailable'): Reply[] {
@@ -457,13 +457,21 @@ export function intakeSummary(c: Contact): string {
     (c.source ? '\n📣 From: ' + c.source : '');
 }
 
+/** A later alert about a lead the team already has the full summary of: who, and only what is new. */
+function followUp(c: Contact, alert: string): string {
+  const who = `${c.name ?? 'Someone'} (+${c.phone})`;
+  const chosen = planOf(c.intake_chosen), paying = planOf(c.pay_plan);
+  return alert === 'plan chosen' && chosen ? `📦 Plan chosen: ${who}\n${chosen.name} (${chosen.price})`
+    : `🙋 Asked for a consultant: ${who}` + (paying ? `\n📦 Was about to pay for: ${paying.name} (${usd(c.pay_amount ?? 0)} setup)` : '');
+}
+
 function finishIntake(c: Contact, now: number, extra: Partial<Contact> = {}, body = ACK, alert = 'new lead'): Decision {
   const done = { ...c, ...extra };
   return {
     replies: [{ type: 'text', body }],
     patch: { ...extra, intake_step: null, mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now },
     alert,
-    summary: intakeSummary(done),
+    summary: c.intake_plan ? followUp(done, alert) : intakeSummary(done),     // the full lead alert already went out when the plans were shown
     why: 'intake done',
   };
 }
@@ -483,7 +491,7 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
   if (has(t, HUMAN) || talkTap(m.buttonId)) {
     const d = finishIntake(c, now);
     const asked = m.buttonId?.startsWith('human_') ? planOf(m.buttonId.slice(6)) : undefined;
-    if (asked && d.summary) d.summary += `\n🙋 Asked a consultant about: ${asked.name} (${asked.price})`;
+    if (asked && d.summary) d.summary += `\n📦 About: ${asked.name} (${asked.price})`;
     return d;
   }
   if (c.intake_step === 'pay_number' || c.intake_step === 'pay_wait') return payStep(c, m, now);

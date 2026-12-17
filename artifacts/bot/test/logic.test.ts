@@ -229,10 +229,10 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const paid = paidDecision(apply(p, { pay_ref: 'REF1' }), T0 + 90_000);
   eq('paid: thanks, back to the team for 48h, step cleared', [paid.replies[0].type === 'text' && paid.replies[0].body.startsWith('✅ Payment received: *$100*') && paid.replies[1].type === 'text' && paid.replies[1].body.includes('What we need from you') && paid.replies[1].body.includes('A new SIM card'), paid.patch.mode, paid.patch.intake_step, paid.patch.human_until, paid.patch.paid_at], [true, 'human', null, T0 + 90_000 + 48 * HOUR, T0 + 90_000]);
   const n = nudgeAlert(apply(p, { intake_business: 'Salon' }), 'https://hovina.co.zw/Ctrl/inbox?c=263771234567');
-  eq('nudge: who, plan, fee, where they stopped, lead summary, link', [n.includes('Tapped pay, no payment yet'), n.includes('WhatsApp Assistant'), n.includes('$100'), n.includes('after the EcoCash request'), n.includes('Salon'), n.includes('/Ctrl/inbox?c=')], [true, true, true, true, true, true]);
+  eq('nudge: who, plan, fee, where they stopped, link, and not the whole lead summary again', [n.includes('Tapped pay, no payment yet'), n.includes('WhatsApp Assistant'), n.includes('$100'), n.includes('after the EcoCash request'), n.includes('Salon'), n.includes('/Ctrl/inbox?c=')], [true, true, true, true, false, true]);
   eq('nudge: before a number was sent', nudgeAlert(apply(p, { pay_phone: null }), 'x').includes('before sending an EcoCash number'), true);
   const a = paidAlert(apply(p, { pay_ref: 'REF1' }), 'https://hovina.co.zw/Ctrl/inbox?c=263771234567');
-  eq('owner is told: who, how much, which plan, ref, link', [a.includes('PAID'), a.includes('$100'), a.includes('WhatsApp Assistant'), a.includes('0771234567'), a.includes('REF1'), a.includes('/Ctrl/inbox?c=')], [true, true, true, true, true, true]);
+  eq('owner is told: who, how much, which plan, ref, link (not the lead summary again)', [a.includes('PAID'), a.includes('$100'), a.includes('WhatsApp Assistant'), a.includes('0771234567'), a.includes('REF1'), a.includes('/Ctrl/inbox?c='), a.includes('Wants:')], [true, true, true, true, true, true, false]);
   eq('a declined payment asks for the number again with Talk to a person', payFailedReplies(p, 'failed').map((r) => r.type === 'text' && r.body.includes('didn\'t go through')), [true]);
 }
 {
@@ -248,7 +248,10 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
 {
   const q = apply(fresh(), { mode: 'bot', intake_step: 'plans', intake_at: T0, intake_business: 'Salon', intake_wants: '["Take orders"]' });
   d = decide(q, { kind: 'button', text: 'Talk to a consultant', buttonId: 'human_sales' }, T0 + 1000);
-  eq('Talk to a consultant on a plan card: the usual lead alert with business, wants and which plan', [d.alert, d.patch.mode, d.summary?.includes('Salon'), d.summary?.includes('Take orders'), d.summary?.includes('Asked a consultant about: Sales Bot')], ['new lead', 'human', true, true, true]);
+  eq('Talk to a consultant on a plan card: the usual lead alert with business, wants and which plan', [d.alert, d.patch.mode, d.summary?.includes('Salon'), d.summary?.includes('Take orders'), d.summary?.includes('About: Sales Bot')], ['new lead', 'human', true, true, true]);
+  const seen = apply(q, { intake_plan: 'sales', intake_chosen: null });
+  d = decide(seen, { kind: 'button', text: 'Talk to a consultant', buttonId: 'human_ai' }, T0 + 1000);
+  eq('…when the full lead alert already went out, this one is only who and what is new', [d.alert, d.summary?.includes('Asked for a consultant: Tanya Moyo (+263771234567)'), d.summary?.includes('About: AI Bot'), d.summary?.includes('Salon'), d.summary?.includes('Take orders')], ['new lead', true, true, false, false]);
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
