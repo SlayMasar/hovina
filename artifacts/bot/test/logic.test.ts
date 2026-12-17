@@ -286,7 +286,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
 {
   const st = decide(fresh(), text('bot'), T0);
   const b = st.replies[0].type === 'text' ? st.replies[0].body : '';
-  eq('BOT: the friendly first question, no name, one question, an example each for selling, a service and a digital product', [b.startsWith("Hi 👋 We were hoping you'd drop by!"), b.includes('Tanya'), b.includes('where are you based?'), b.includes('clothing shop'), b.includes('catering'), b.includes('learn Chinese'), st.patch.intake_step], [true, false, true, true, true, true, 'business']);
+  eq('BOT: the friendly first question, no name, one question, an example each for selling, a service and a digital product', [b.startsWith("Hi 👋 I was hoping you'd drop by!"), !/\bwe\b/i.test(b), b.includes('\n• "I run a clothing shop in Harare"\n• "I offer catering in Mutare"\n• "I want a bot to help my kids learn Chinese"'), b.includes('Tanya'), b.includes('where are you based?'), b.includes('clothing shop'), b.includes('catering'), b.includes('learn Chinese'), st.patch.intake_step], [true, true, true, false, true, true, true, true, 'business']);
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');

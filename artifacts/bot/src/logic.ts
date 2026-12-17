@@ -479,9 +479,9 @@ function finishIntake(c: Contact, now: number, extra: Partial<Contact> = {}, bod
 
 /** The first question of the bot flow (no name on purpose). One example each for selling, a service and a digital product. */
 export const BUSINESS_QUESTION =
-  "Hi 👋 We were hoping you'd drop by!\n\n" +
+  "Hi 👋 I was hoping you'd drop by!\n\n" +
   'Tell me a little about your business. What do you sell or what services do you offer, and where are you based?\n\n' +
-  'For example: "I run a clothing shop in Harare", "I offer catering in Mutare" or "I want a bot to help my kids learn Chinese."';
+  'For example:\n• "I run a clothing shop in Harare"\n• "I offer catering in Mutare"\n• "I want a bot to help my kids learn Chinese"';
 
 function startIntake(c: Contact, now: number, source: string): Decision {
   return {
