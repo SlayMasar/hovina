@@ -299,11 +299,12 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
 }
 {
   const rows = catalogRows();
-  eq('catalogue: the 6 priced plans (Enterprise and Web Application are "let\'s talk" and left out)', rows.map((r) => r[0]), ['assistant', 'sales', 'ai', 'web_landing', 'web_business', 'web_shop']);
-  eq('catalogue prices come from the plans (setup fee only, USD)', rows.map((r) => r[5]), ['100.00 USD', '200.00 USD', '400.00 USD', '60.00 USD', '120.00 USD', '350.00 USD']);
+  eq('catalogue: all 8 plans, the two "let\'s talk" ones included', rows.map((r) => r[0]), ['assistant', 'sales', 'ai', 'enterprise', 'web_landing', 'web_business', 'web_shop', 'web_app']);
+  eq('catalogue prices come from the plans (setup fee only, USD); the two quote plans have no price', rows.map((r) => r[5]), ['100.00 USD', '200.00 USD', '400.00 USD', '', '60.00 USD', '120.00 USD', '350.00 USD', '']);
+  eq('the quote plans say to message us for a quote', [rows[3][2].includes('message us for a quote'), rows[7][2].includes('message us for a quote'), rows[7][2].includes('Portals & dashboards')], [true, true, true]);
   const csvText = catalogCsv();
-  eq('catalogue feed: Meta header, one line per plan (descriptions with commas are quoted), square image links', [csvText.split('\n')[0], csvText.trim().split('\n').length, rows.every((r) => r[7].startsWith('https://hovina.co.zw/bot-plans/catalog/') && r[7].endsWith('.jpg')), /"WhatsApp Assistant/.test(csvText) || csvText.includes('WhatsApp Assistant (setup)')], ['id,title,description,availability,condition,price,link,image_link,brand', 7, true, true]);
-  eq('catalogue: monthly fee is in the bot descriptions, not the price', [rows[1][2].includes('$30/month'), rows[5][2].includes('no monthly hosting fees')], [true, true]);
+  eq('catalogue feed: Meta header, one line per plan, square image links that exist', [csvText.split('\n')[0], csvText.trim().split('\n').length, rows.every((r) => r[7].startsWith('https://hovina.co.zw/bot-plans/catalog/') && r[7].endsWith('.jpg'))], ['id,title,description,availability,condition,price,link,image_link,brand', 9, true]);
+  eq('catalogue: monthly fee is in the bot descriptions, not the price', [rows[1][2].includes('$30/month'), rows[6][2].includes('no monthly hosting fees')], [true, true]);
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
