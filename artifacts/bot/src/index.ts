@@ -4,6 +4,7 @@ import type { Reply } from './logic.ts';
 import { BOT_JOBS, NUDGE_AFTER, PLANS, WEB_PLANS, aiDecision, decide, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { catalogCsv } from './catalog.ts';
+import { HELP, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
 import { fetchMedia, markRead, sendFile, sendReply, sendText, validSignature } from './wa.ts';
 import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
 import { inboxPage } from './inbox.ts';
@@ -32,6 +33,7 @@ export default {
   /** Every minute: settle EcoCash requests that were approved (or declined) on the customer's phone while they were not chatting. */
   async scheduled(_event: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(sweepPayments(env).catch((e) => console.error('payment sweep', e)));
+    ctx.waitUntil(sweepSubscriptions(env).catch((e) => console.error('subscription sweep', e)));
   },
 };
 
@@ -141,6 +143,12 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
   if (!fresh.meta?.changes) return;
   const phone = m.from;
   const t = now();
+  // The team's subscription commands ("live 0771234567", "paid ...", "stop ...", "subs"): answered here, kept out of the inbox.
+  const teamCmd = m.type === 'text' ? parseTeamCommand(m.text?.body ?? '') : null;
+  if (teamCmd && (await alertPhones(env)).includes(phone)) {
+    await sendText(env, phone, await runTeamCommand(env, teamCmd, t)).catch(() => null);
+    return;
+  }
   // Team sign-in requests are not customer chats: answered here and kept out of the inbox.
   // Someone from the team asking for a sign-in link ("login"). The very first time (no accounts yet) the owner's number gets the setup link.
   if (m.type === 'text' && /^(login|log in|inbox|ctrl|admin)$/i.test((m.text?.body ?? '').trim())) {
@@ -250,6 +258,49 @@ async function sweepPayments(env: Env): Promise<void> {
     if (!claim.meta?.changes) continue;
     const c = await getContact(env, r.phone);
     if (c) await notifyOwners(env, r.phone, nudgeAlert(c, `${SITE}/Ctrl/inbox?c=${r.phone}`));
+  }
+}
+
+// ---------- monthly subscriptions of live clients ----------
+
+async function runTeamCommand(env: Env, c: NonNullable<ReturnType<typeof parseTeamCommand>>, t: number): Promise<string> {
+  if (c.cmd === 'subs') {
+    const rows = await env.DB.prepare('SELECT s.*, c.name FROM subscriptions s LEFT JOIN contacts c ON c.phone = s.phone ORDER BY s.paid_until LIMIT 30').all<Sub & { name: string | null }>();
+    return subsList(rows.results, t);
+  }
+  const contact = await getContact(env, c.phone);
+  const who = contact?.name ? `${contact.name} (+${c.phone})` : `+${c.phone}`;
+  if (c.cmd === 'live') {
+    const plan = c.plan ?? (c.monthly != null ? 'custom' : contact?.pay_plan ?? undefined);
+    const monthly = c.monthly ?? planMonthly(plan);
+    if (!plan || monthly == null) return `Which plan or amount for ${who}? For example: *live ${'0' + c.phone.slice(3)} sales* or *live ${'0' + c.phone.slice(3)} 25*\n\n${HELP}`;
+    const until = addMonth(t);
+    await env.DB.prepare('INSERT INTO subscriptions (phone, plan, monthly, live_at, paid_until, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(phone) DO UPDATE SET plan = excluded.plan, monthly = excluded.monthly, live_at = excluded.live_at, paid_until = excluded.paid_until, reminded_soon = NULL, reminded_due = NULL, updated_at = excluded.updated_at')
+      .bind(c.phone, plan, monthly, t, until, t).run();
+    return `✅ ${who} is live on the ${planName(plan)} ($${monthly}/month). First month paid until *${harareDate(until)}*. I'll remind you 3 days before and on the day.`;
+  }
+  const sub = await env.DB.prepare('SELECT * FROM subscriptions WHERE phone = ?').bind(c.phone).first<Sub>();
+  if (!sub) return `${who} has no live subscription. Send *live ${'0' + c.phone.slice(3)}* first.\n\n${HELP}`;
+  if (c.cmd === 'stop') {
+    await env.DB.prepare('DELETE FROM subscriptions WHERE phone = ?').bind(c.phone).run();
+    return `🛑 Stopped ${who}'s ${planName(sub.plan)} subscription. No more reminders for it.`;
+  }
+  const until = addMonth(sub.paid_until);
+  await env.DB.prepare('UPDATE subscriptions SET paid_until = ?, reminded_soon = NULL, reminded_due = NULL, updated_at = ? WHERE phone = ?').bind(until, t, c.phone).run();
+  return `💵 Got it: ${who} paid for another month of the ${planName(sub.plan)}. Now paid until *${harareDate(until)}*.`;
+}
+
+/** Remind the team 3 days before a month runs out and on the day (each once per month). */
+async function sweepSubscriptions(env: Env): Promise<void> {
+  const t = now();
+  const rows = await env.DB.prepare('SELECT s.*, c.name FROM subscriptions s LEFT JOIN contacts c ON c.phone = s.phone WHERE s.paid_until <= ? LIMIT 25').bind(t + 3 * 24 * 3600_000).all<Sub & { name: string | null }>();
+  for (const s of rows.results) {
+    const kind = reminderDue(s, t);
+    if (!kind) continue;
+    const col = kind === 'soon' ? 'reminded_soon' : 'reminded_due';
+    const claim = await env.DB.prepare(`UPDATE subscriptions SET ${col} = ? WHERE phone = ? AND paid_until = ? AND (${col} IS NULL OR ${col} != ?)`).bind(s.paid_until, s.phone, s.paid_until, s.paid_until).run();
+    if (!claim.meta?.changes) continue;
+    await notifyOwners(env, s.phone, reminderText(s, kind, s.name, `${SITE}/Ctrl/inbox?c=${s.phone}`));
   }
 }
 
