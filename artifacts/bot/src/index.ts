@@ -393,7 +393,7 @@ async function clientsAdmin(req: Request, env: Env, url: URL, p: string, user: A
       const r = await sendTemplate(env, phone, REMINDER_TEMPLATE, [first, planName(sub.plan), String(sub.monthly), harareDate(sub.paid_until)]);
       if (!r.ok) return back(to, undefined, `Not sent: ${r.error ?? 'WhatsApp refused it'}. (The template must be approved and the WhatsApp account needs a payment method.)`);
       await env.DB.prepare('UPDATE subscriptions SET client_reminded_at = ? WHERE phone = ?').bind(t, phone).run();
-      await logMessage(env, phone, 'out', 'team', 'text', `🔔 Payment reminder sent: ${planName(sub.plan)} $${sub.monthly}/month, paid until ${harareDate(sub.paid_until)} [Pay now | Talk to us]`, { wa_id: r.id, status: 'sent' });
+      await logMessage(env, phone, 'out', 'team', 'text', `🔔 Payment reminder sent: ${planName(sub.plan)} $${sub.monthly}/month, paid until ${harareDate(sub.paid_until)} [Pay now | Talk to a consultant]`, { wa_id: r.id, status: 'sent' });
       return back(to, `Reminder sent to ${who}.`);
     }
     case 'payment': {

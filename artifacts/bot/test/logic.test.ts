@@ -340,7 +340,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('a custom monthly plan (no plan card) is charged too', cm.charge, { phone: '263781112222', planId: 'custom', amount: 25 });
   const mp = monthlyPaidDecision(apply(m1, { pay_amount: 30 }), T0, 'Sat 17 Jan');
   eq('monthly paid: thanks with the new date, step cleared', [mp.replies[0].type === 'text' && mp.replies[0].body.includes('paid up until *Sat 17 Jan*'), mp.patch.intake_step, mp.patch.pay_kind], [true, null, null]);
-  eq('"Talk to us" (the template\'s second button) hands over', decide(fresh(), { kind: 'button', text: 'Talk to us' }, T0).patch.mode, 'human');
+  eq('"Talk to a consultant" (the template\'s second button) hands over', decide(fresh(), { kind: 'button', text: 'Talk to a consultant' }, T0).patch.mode, 'human');
   // Admin: client status chips and the CSV
   const base = { phone: '263771234567', name: 'T', mode: 'bot' };
   eq('client status', [clientStatus({ ...base, blocked: 1 } as never, T0).key, clientStatus({ ...base, sub_until: T0 - 1 } as never, T0).key, clientStatus({ ...base, sub_until: T0 + HOUR } as never, T0).key, clientStatus({ ...base, sub_until: T0 + 20 * 24 * HOUR } as never, T0).key, clientStatus({ ...base, paid_at: T0 } as never, T0).key, clientStatus({ ...base, lead: 1 } as never, T0).key], ['blocked', 'overdue', 'due', 'live', 'paid', 'lead']);
