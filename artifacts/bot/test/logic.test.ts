@@ -40,7 +40,7 @@ d = decide(fresh(), text('how much for a website'), T0);
 eq('website answer: the 3 packages as buttons, tags a lead and alerts', [d.replies[0].type, d.replies[0].type === 'buttons' && d.replies[0].buttons.length, d.patch.lead, d.alert], ['buttons', 3, 1, 'new lead']);
 d = decide(apply(fresh(), d.patch), { kind: 'button', text: 'Business site $120', buttonId: 'start_web_business' }, T0 + 60_000);
 eq('tapping a package: asks about their business, lead handed over', [d.why, d.patch.interest, d.replies[0].type === 'text' && d.replies[0].body.includes('a Business Website')], ['new lead', 'website', true]);
-eq('"Talk to a person" button hands over', decide(fresh(), { kind: 'button', text: '💬 Talk to a human', buttonId: 'human' }, T0).patch.mode, 'human');
+eq('"Talk to a person" button hands over', decide(fresh(), { kind: 'button', text: 'Talk to a consultant', buttonId: 'human' }, T0).patch.mode, 'human');
 eq('the first note on "Hi" has no buttons (no main menu)', decide(fresh(), text('Hi'), T0).replies[0].type, 'text');
 
 // Asking for a person
@@ -211,7 +211,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('a question while asked for the number goes to the team', [d.patch.mode, d.charge], ['human', undefined]);
   d = decide(p, text('hmm'), T0 + 2000);
   eq('not a number: asked again, Talk to a person kept', [d.why, d.charge, d.replies[0].type === 'buttons' && d.replies[0].buttons[0].id], ['pay: not a number', undefined, 'human']);
-  d = decide(p, { kind: 'button', text: '💬 Talk to a human', buttonId: 'human' }, T0 + 2000);
+  d = decide(p, { kind: 'button', text: 'Talk to a consultant', buttonId: 'human' }, T0 + 2000);
   eq('Talk to a person works during payment', [d.patch.mode, d.alert], ['human', 'new lead']);
   d = decide(p, { kind: 'image', text: '' }, T0 + 2000);
   eq('a photo during payment goes to the team', d.patch.mode, 'human');
@@ -222,7 +222,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('waiting: any message checks the payment (no reply of its own)', [d.checkPay, d.replies.length, d.charge], [true, 0, undefined]);
   d = decide(p, text('0781112222'), T0 + 60_000);
   eq('waiting: a new number charges again', [d.charge?.phone, d.patch.pay_phone], ['263781112222', '263781112222']);
-  d = decide(p, { kind: 'button', text: '💬 Talk to a human', buttonId: 'human' }, T0 + 60_000);
+  d = decide(p, { kind: 'button', text: 'Talk to a consultant', buttonId: 'human' }, T0 + 60_000);
   eq('waiting: Talk to a person works', d.patch.mode, 'human');
   d = decide(p, { kind: 'sticker', text: '' }, T0 + 60_000);
   eq('waiting: a sticker gets nothing', d.replies.length, 0);

@@ -142,7 +142,7 @@ function greetingNote(c: Contact, now: number): string {
 }
 
 type Btn = { id: string; title: string };
-const TALK: Btn = { id: 'human', title: '💬 Talk to a human' };
+const TALK: Btn = { id: 'human', title: 'Talk to a consultant' };
 
 /** Answers for the things we make, with buttons for the obvious next step. Returns null when the message is not about any of them. */
 function keywordAnswer(t: string): { body: string; interest: string; buttons?: Btn[] } | null {
@@ -240,8 +240,8 @@ const EXAMPLES: Partial<Record<PlanId, { file: string; caption: string }>> = {
   ai: { file: 'ai-bot-demo.mp4', caption: 'An AI Bot in action: it understands Shona and voice notes, answers from your price list, builds a quote and follows up by itself.' },
 };
 
-const PAY_BTN = (id: string): Btn => ({ id: `choose_${id}`, title: '💳 Pay with EcoCash' });
-/** "Pay & start" (EcoCash right here) and "Talk to a human" for people who need a human before paying. "Let's talk" plans have no price to pay, so they only get the person. */
+const PAY_BTN = (id: string): Btn => ({ id: `choose_${id}`, title: 'Pay with EcoCash' });
+/** "Pay & start" (EcoCash right here) and "Talk to a consultant" for people who need a human before paying. "Let's talk" plans have no price to pay, so they only get the person. */
 const payOrTalk = (p: AnyPlan): Btn[] => (setupFee(p) == null ? [TALK] : [PAY_BTN(p.id), TALK]);
 
 function plansCarousel(web = false): Reply {
@@ -437,7 +437,7 @@ export function paidAlert(c: Contact, link: string): string {
 
 export function payFailedReplies(c: Contact, reason: 'failed' | 'expired' | 'unavailable'): Reply[] {
   const head = reason === 'failed' ? "The EcoCash payment didn't go through (it was declined or cancelled)." : reason === 'expired' ? "We didn't get an approval on your phone in time." : "We couldn't send the EcoCash request just now.";
-  return [{ type: 'buttons', body: `${head} 😕\n\nSend your EcoCash number again to retry (*${usd(c.pay_amount ?? 0)}*), or talk to a human.`, buttons: [TALK] }];
+  return [{ type: 'buttons', body: `${head} 😕\n\nSend your EcoCash number again to retry (*${usd(c.pay_amount ?? 0)}*), or talk to a consultant.`, buttons: [TALK] }];
 }
 
 export function intakeSummary(c: Contact): string {
