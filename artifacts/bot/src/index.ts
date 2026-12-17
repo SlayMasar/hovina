@@ -3,6 +3,7 @@ import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
 import { BOT_JOBS, NUDGE_AFTER, PLANS, WEB_PLANS, aiDecision, decide, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
+import { catalogCsv } from './catalog.ts';
 import { fetchMedia, markRead, sendFile, sendReply, sendText, validSignature } from './wa.ts';
 import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
 import { inboxPage } from './inbox.ts';
@@ -20,6 +21,7 @@ export default {
     const p = url.pathname.replace(/\/+$/, '') || '/';
     try {
       if (p === '/webhook') return await webhook(req, env, ctx);
+      if (p === '/catalog.csv') return new Response(catalogCsv(), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
       if (p === '/Ctrl' || p.startsWith('/Ctrl/')) return await ctrl(req, env, url, p);
     } catch (e) {
       console.error('error', p, e);

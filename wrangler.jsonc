@@ -10,7 +10,7 @@
     // routes in the app, not files, so unknown paths load index.html and the
     // app shows the page. Real files (like /proposals/zp-calculator/) still win.
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/webhook", "/Ctrl", "/Ctrl/*"]
+    "run_worker_first": ["/webhook", "/catalog.csv", "/Ctrl", "/Ctrl/*"]
   },
   // Workers AI (the bot's small talk and understanding; capped by AI_DAILY_LIMIT).
   "ai": { "binding": "AI" },
