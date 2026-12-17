@@ -31,6 +31,14 @@ export interface Contact {
   intake_wants?: string | null;
   intake_plan?: string | null;
   intake_chosen?: string | null;
+  pay_plan?: string | null;      // plan being paid for
+  pay_amount?: number | null;    // USD charged now (the setup fee)
+  pay_phone?: string | null;     // EcoCash number charged, 2637...
+  pay_ref?: string | null;       // Pesepay reference
+  pay_poll?: string | null;      // Pesepay poll url
+  pay_at?: number | null;        // when the request was sent
+  paid_at?: number | null;
+  pay_nudged?: number | null;    // when the team was told they tapped pay but did not pay
 }
 
 export interface Incoming {
@@ -57,13 +65,15 @@ export interface Decision {
   why: string;                // short label, for the inbox and tests
   askAi?: boolean;            // the rules had nothing specific: the AI may answer instead (see aiDecision)
   summary?: string;           // a ready lead summary for the team's alert
+  charge?: { phone: string; planId: string; amount: number };  // send this EcoCash payment request (the Worker does it, through Mejesi's Pesepay)
+  checkPay?: boolean;         // look up whether the pending payment went through
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
 const has = (t: string, words: string[]) => words.some((w) => (w.includes(' ') ? t.includes(w) : new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(t)));
 
 const PLEASANTRIES = /^(ok(ay)?|k|kk|sure|cool|great|nice|alright|alright then|noted|thanks?|thank you( so much| very much)?|thanx|thx|ty|ndatenda|maita basa|tatenda|appreciated|perfect|good|fine|yes thanks|will do|👍|🙏|👌|❤️|😊|🙂|👍🏽|👍🏾|🙏🏽|🙏🏾)[ .!🙏👍]*$/u;
-const HUMAN = ['talk to a person', 'talk to someone', 'speak to', 'real person', 'human', 'agent', 'call me', 'phone me', 'can i call', 'manager', 'representative', 'someone help', 'customer care', 'whatsapp me'];
+const HUMAN = ['consultant', 'talk to a person', 'talk to someone', 'speak to', 'real person', 'human', 'agent', 'call me', 'phone me', 'can i call', 'manager', 'representative', 'someone help', 'customer care', 'whatsapp me'];
 const LEAD_PHRASE = /^hi hovina,? i'?d like (a |an )?(.+)$/;
 
 const PRICES =
@@ -133,7 +143,7 @@ function greetingNote(c: Contact, now: number): string {
 }
 
 type Btn = { id: string; title: string };
-const TALK: Btn = { id: 'human', title: '🙋 Talk to a person' };
+const TALK: Btn = { id: 'human', title: 'Talk to a consultant' };
 
 /** Answers for the things we make, with buttons for the obvious next step. Returns null when the message is not about any of them. */
 function keywordAnswer(t: string): { body: string; interest: string; buttons?: Btn[] } | null {
@@ -231,6 +241,13 @@ const EXAMPLES: Partial<Record<PlanId, { file: string; caption: string }>> = {
   ai: { file: 'ai-bot-demo.mp4', caption: 'An AI Bot in action: it understands Shona and voice notes, answers from your price list, builds a quote and follows up by itself.' },
 };
 
+const PAY_BTN = (id: string): Btn => ({ id: `choose_${id}`, title: 'Pay with EcoCash' });
+/** "Pay & start" (EcoCash right here) and "Talk to a consultant" for people who need a human before paying. "Let's talk" plans have no price to pay, so they only get the person. */
+/** The consultant button on a plan card remembers which plan it was on (human_sales), so the team's alert can say so. */
+const talkOn = (p: AnyPlan): Btn => ({ id: `human_${p.id}`, title: TALK.title });
+const talkTap = (id?: string) => id === 'human' || !!id?.startsWith('human_');
+const payOrTalk = (p: AnyPlan): Btn[] => (setupFee(p) == null ? [talkOn(p)] : [PAY_BTN(p.id), talkOn(p)]);
+
 function plansCarousel(web = false): Reply {
   return {
     type: 'carousel',
@@ -238,7 +255,7 @@ function plansCarousel(web = false): Reply {
     cards: (web ? WEB_PLANS : PLANS).map((p) => ({
       image: `${SITE}/bot-plans/card-${p.id}.jpg`,
       body: `*${p.name}*\n${p.price}\n\n${p.points.map((x) => '• ' + x).join('\n')}`,
-      buttons: [{ id: `choose_${p.id}`, title: '✅ Choose' }, { id: `plan_${p.id}`, title: '📄 Details' }],
+      buttons: payOrTalk(p),
     })),
   };
 }
@@ -248,12 +265,11 @@ function planCard(p: AnyPlan): Reply {
     return {
       type: 'card', image: `${SITE}/bot-plans/card-${p.id}.jpg`,
       body: `*${p.name}*\n${p.price}\n\n${(p.all ?? p.points).map((x) => '• ' + x).join('\n')}\n\nEvery website includes free hosting (no monthly fees), an info@ email that comes to your WhatsApp, and a month of free support.`,
-      buttons: [{ id: `choose_${p.id}`, title: '✅ Choose this one' }, { id: 'plans_list_web', title: '📋 Other packages' }],
+      buttons: [...payOrTalk(p), { id: 'plans_list_web', title: '📋 Other packages' }].slice(0, 3),
     };
   }
-  const buttons = [{ id: `choose_${p.id}`, title: '✅ Choose this plan' }];
-  if (EXAMPLES[p.id as PlanId]) buttons.push({ id: `example_${p.id}`, title: '🎬 See an example' });
-  buttons.push({ id: 'plans_list', title: '📋 Other plans' });
+  const buttons = payOrTalk(p);
+  buttons.push(EXAMPLES[p.id as PlanId] ? { id: `example_${p.id}`, title: '🎬 See an example' } : { id: 'plans_list', title: '📋 Other plans' });
   return { type: 'card', image: `${SITE}/bot-plans/plan-${p.id}.jpg`, body: `*${p.name}*\n${p.price}\n\n${p.body}`, buttons };
 }
 
@@ -322,6 +338,118 @@ function jobsList(c: Contact, first: boolean): Reply {
   };
 }
 
+// ---------- paying for a chosen plan (EcoCash via Pesepay) ----------
+
+/** What is charged now: the setup fee ("$100 setup + $20/month" → 100, "$60 once-off" → 60). Null for "Let's talk" plans, which a person quotes. */
+export function setupFee(p: { price: string }): number | null {
+  const m = /^\$(\d+(?:\.\d+)?)/.exec(p.price);
+  return m ? Number(m[1]) : null;
+}
+const monthlyOf = (p: { price: string }): number | null => {
+  const m = /\+\s*\$(\d+(?:\.\d+)?)\s*\/\s*month/.exec(p.price);
+  return m ? Number(m[1]) : null;
+};
+export const usd = (n: number) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
+
+/** An EcoCash (Econet) number typed any usual way → 263771234567, or null. */
+export function ecoNumber(text: string): string | null {
+  const d = String(text ?? '').replace(/[\s()+-]/g, '');
+  const m = /^(?:263|0)?(7[78]\d{7})$/.exec(d);
+  return m ? '263' + m[1] : null;
+}
+export const localNumber = (p: string) => '0' + p.replace(/^263/, '');
+
+const HOW_BOT =
+  "Here's how it works 👇\n\n" +
+  'We set up a WhatsApp bot on its own number, linked to your products and company info. Customers can browse, enquire and place orders, and you get the notifications on your phone and on your web dashboard.\n\n' +
+  '*What we need from you:*\n' +
+  '• Company documents, to register your business with Meta and for EcoCash (if you don\'t have these set up already)\n' +
+  '• A new SIM card to connect the bot to\n\n' +
+  'We do the setup ✅';
+const HOW_WEB =
+  "Here's how it works 👇\n\n" +
+  'We design and build your website, send you a preview link to look at on your phone, make your changes, then put it online with free hosting.\n\n' +
+  '*What we need from you:*\n' +
+  '• Your business name, logo (if you have one) and photos\n' +
+  '• What to say: about, services, prices, contact details and where you are\n' +
+  '• Sites or colours you like for the look\n' +
+  "• Shop or bookings: your products or services with prices, and company details so customers can pay by EcoCash\n\n" +
+  'We do the build ✅';
+
+function askNumber(p: AnyPlan, fee: number, again = false, intro = ''): Reply[] {
+  const month = monthlyOf(p);
+  const head = again
+    ? "That doesn't look like an EcoCash number. EcoCash numbers start with 077 or 078 🙂\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567*."
+    : `To get started, the setup fee for the *${p.name}* is *${usd(fee)}*${month ? ` (the ${usd(month)}/month only starts once it is live)` : ''}. We'll send an EcoCash payment request to your phone.\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567* 👇`;
+  return [{ type: 'text', body: intro + head }];
+}
+
+function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
+  const patch = { intake_chosen: p.id, intake_step: 'pay_number', intake_at: now, pay_plan: p.id, pay_amount: fee, pay_phone: null, pay_ref: null, pay_poll: null, pay_at: null, pay_nudged: null };
+  return {
+    replies: askNumber(p, fee, false, `Great choice! 🙌 You picked the *${p.name}*.\n\n`),
+    patch,
+    why: 'plan chosen: asking for the EcoCash number',     // no alert yet: the team is told once, when it is paid (or when they ask for a consultant)
+  };
+}
+
+/** The pay_number / pay_wait steps. A question (or a request for a person) goes to the team, as everywhere else. */
+function payStep(c: Contact, m: Incoming, now: number): Decision | null {
+  const p = planOf(c.pay_plan);
+  const fee = c.pay_amount ?? (p ? setupFee(p) : null);
+  if (!p || fee == null) return finishIntake(c, now);
+  if (m.kind !== 'text') {
+    if (m.buttonId === 'pay_change') return { replies: askNumber(p, fee), patch: { intake_step: 'pay_number', intake_at: now }, why: 'pay: change number' };
+    return m.kind === 'button' || m.kind === 'interactive' ? { replies: [], patch: {}, why: 'pay: ignored button' } : finishIntake(c, now);
+  }
+  const num = ecoNumber(m.text);
+  if (num) {
+    return {
+      replies: [{ type: 'text', body: `📲 Sending a payment request of *${usd(fee)}* to *${localNumber(num)}*.\n\nCheck your phone and enter your EcoCash PIN to approve it. I'll confirm here as soon as it goes through ✅` }],
+      patch: { intake_step: 'pay_wait', intake_at: now, pay_phone: num, pay_ref: null, pay_poll: null, pay_at: now },
+      charge: { phone: num, planId: p.id, amount: fee },
+      why: 'pay: charge',
+    };
+  }
+  if (c.intake_step === 'pay_wait') return { replies: [], patch: { intake_at: now }, checkPay: true, why: 'pay: check' };
+  const words = (m.text ?? '').trim().split(/\s+/).length;
+  if ((m.text ?? '').includes('?') || words >= 3) return { ...finishIntake(c, now), askAi: true };     // a question, not a number: the AI may answer and keep their place
+  return { replies: askNumber(p, fee, true), patch: { intake_at: now }, why: 'pay: not a number' };
+}
+
+/** After the money arrives: thank them and hand the chat to the team (the build itself is done by hand). */
+export function paidDecision(c: Contact, now: number): Decision {
+  const p = planOf(c.pay_plan);
+  const web = isWeb(c.pay_plan);
+  return {
+    replies: [
+      { type: 'text', body: `✅ Payment received: *${usd(c.pay_amount ?? 0)}* for the *${p?.name ?? 'plan'}*. Thank you! 🎉` },
+      { type: 'text', body: `${web ? HOW_WEB : HOW_BOT}\n\nSend what we need right here in this chat, and someone from Hovina will start your ${web ? 'website' : 'bot'} and reply shortly 🙌` },
+    ],
+    patch: { intake_step: null, mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now, paid_at: now, lead: 1 },
+    why: 'paid',
+  };
+}
+
+/** The message that tells the owner someone paid. */
+export function paidAlert(c: Contact, link: string): string {
+  const p = planOf(c.pay_plan);
+  return `💰 *PAID*: ${c.name ?? 'Someone'} (+${c.phone}) paid ${usd(c.pay_amount ?? 0)} (setup) for the *${p?.name ?? c.pay_plan}*\n` +
+    `📱 EcoCash ${c.pay_phone ? localNumber(c.pay_phone) : ''}${c.pay_ref ? ` · ref ${c.pay_ref}` : ''}\n\nNext: get their ${isWeb(c.pay_plan) ? 'logo, photos and content' : 'documents and SIM'}.\nChat: ${link}`;
+}
+
+/** The team's nudge: they tapped Pay with EcoCash an hour ago and nothing was paid. */
+export const NUDGE_AFTER = HOUR;
+export function nudgeAlert(c: Contact, link: string): string {
+  const p = planOf(c.pay_plan);
+  return `⏳ *Tapped pay, no payment yet*: ${c.name ?? 'Someone'} (+${c.phone}) chose the *${p?.name ?? c.pay_plan}* (${usd(c.pay_amount ?? 0)} setup) and stopped${c.pay_phone ? ' after the EcoCash request' : ' before sending an EcoCash number'}.\n\nFollow up: ${link}`;
+}
+
+export function payFailedReplies(c: Contact, reason: 'failed' | 'expired' | 'unavailable'): Reply[] {
+  const head = reason === 'failed' ? "The EcoCash payment didn't go through (it was declined or cancelled)." : reason === 'expired' ? "We didn't get an approval on your phone in time." : "We couldn't send the EcoCash request just now.";
+  return [{ type: 'text', body: `${head} 😕\n\nSend your EcoCash number again to retry (*${usd(c.pay_amount ?? 0)}*).` }];
+}
+
 export function intakeSummary(c: Contact): string {
   const wants = wantsOf(c);
   const plan = planOf(c.intake_plan), chosen = planOf(c.intake_chosen);
@@ -330,13 +458,21 @@ export function intakeSummary(c: Contact): string {
     (c.source ? '\n📣 From: ' + c.source : '');
 }
 
+/** A later alert about a lead the team already has the full summary of: who, and only what is new. */
+function followUp(c: Contact, alert: string): string {
+  const who = `${c.name ?? 'Someone'} (+${c.phone})`;
+  const chosen = planOf(c.intake_chosen), paying = planOf(c.pay_plan);
+  return alert === 'plan chosen' && chosen ? `📦 Plan chosen: ${who}\n${chosen.name} (${chosen.price})`
+    : `🙋 Asked for a consultant: ${who}` + (paying ? `\n📦 Was about to pay for: ${paying.name} (${usd(c.pay_amount ?? 0)} setup)` : '');
+}
+
 function finishIntake(c: Contact, now: number, extra: Partial<Contact> = {}, body = ACK, alert = 'new lead'): Decision {
   const done = { ...c, ...extra };
   return {
     replies: [{ type: 'text', body }],
     patch: { ...extra, intake_step: null, mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now },
     alert,
-    summary: intakeSummary(done),
+    summary: c.intake_plan ? followUp(done, alert) : intakeSummary(done),     // the full lead alert already went out when the plans were shown
     why: 'intake done',
   };
 }
@@ -353,7 +489,13 @@ function startIntake(c: Contact, now: number, source: string): Decision {
 function intake(c: Contact, m: Incoming, t: string, now: number): Decision | null {
   if (!c.intake_step || now - (c.intake_at ?? 0) > INTAKE_HOURS * HOUR) return null;
   if (m.kind === 'sticker' || m.kind === 'reaction' || (m.kind === 'text' && PLEASANTRIES.test(t))) return { replies: [], patch: {}, why: 'intake: pleasantry' };
-  if (has(t, HUMAN) || m.buttonId === 'human') return finishIntake(c, now);
+  if (has(t, HUMAN) || talkTap(m.buttonId)) {
+    const d = finishIntake(c, now);
+    const asked = m.buttonId?.startsWith('human_') ? planOf(m.buttonId.slice(6)) : undefined;
+    if (asked && d.summary) d.summary += `\n📦 About: ${asked.name} (${asked.price})`;
+    return d;
+  }
+  if (c.intake_step === 'pay_number' || c.intake_step === 'pay_wait') return payStep(c, m, now);
   if (c.intake_step === 'business') {
     if (m.kind !== 'text') return finishIntake(c, now);                       // a photo or voice note: let a person look
     const business = (m.text || '').trim().slice(0, 500);
@@ -412,16 +554,18 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
       return {
         replies: [
           { type: 'video', link: `${SITE}/bot-plans/${EXAMPLES[ex.id as PlanId]!.file}`, caption: EXAMPLES[ex.id as PlanId]!.caption },
-          { type: 'buttons', body: 'Want one like this for your business?', buttons: [{ id: `choose_${ex.id}`, title: '✅ Choose this plan' }, { id: 'plans_list', title: '📋 Other plans' }] },
+          { type: 'buttons', body: 'Want one like this for your business?', buttons: [...payOrTalk(ex), { id: 'plans_list', title: '📋 Other plans' }] },
         ],
         patch: { intake_at: now }, why: 'plans: example',
       };
     }
     const chosen = planOf(id.replace(/^choose_/, ''));
     if (id.startsWith('choose_') && chosen) {
-      return finishIntake(c, now, { intake_chosen: chosen.id }, `Great choice! 🙌 You picked the *${chosen.name}*. Someone from Hovina will reply right here shortly to get ${isWeb(chosen.id) ? 'your website' : 'your build'} started.`, 'plan chosen');
+      const fee = setupFee(chosen);
+      if (fee != null) return startPay(c, now, chosen, fee);     // pay the setup fee by EcoCash, right here
+      return finishIntake(c, now, { intake_chosen: chosen.id }, `Great choice! 🙌 You picked the *${chosen.name}*. This one is priced on what you need, so someone from Hovina will reply right here shortly to get ${isWeb(chosen.id) ? 'your website' : 'your build'} started.`, 'plan chosen');
     }
-    return finishIntake(c, now);      // a question or anything else: the team takes it from here
+    return { ...finishIntake(c, now), askAi: m.kind === 'text' };      // a question or anything else: the AI may answer and keep their place, else the team takes it from here
   }
   return null;
 }
@@ -469,7 +613,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   if (has(t, HUMAN)) return handover(c, now, HUMAN_HOURS, 'asked for a person', { type: 'text', body: ackText(now) });
 
   // 6. Tapped a button from one of our answers.
-  if (m.buttonId === 'human') return handover(c, now, HUMAN_HOURS, 'asked for a person', { type: 'text', body: ackText(now) });
+  if (talkTap(m.buttonId)) return handover(c, now, HUMAN_HOURS, 'asked for a person', { type: 'text', body: ackText(now) });
   const st = m.buttonId ? START[m.buttonId] : undefined;
   if (st) {
     return handover(c, now, LEAD_HOURS, 'new lead', {
@@ -499,7 +643,51 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
 
 // ---------- AI (Cloudflare Workers AI) ----------
 
-export type AiIntent = 'smalltalk' | 'website' | 'bot' | 'app' | 'video' | 'human';
+export type AiIntent = 'smalltalk' | 'info' | 'website' | 'bot' | 'app' | 'video' | 'human' | 'prices' | 'prices_web' | 'demo';
+
+/** What the price flyers list beyond the headline prices (the AI may quote these; nothing else). */
+const BOT_FEATURES: Record<string, string> = {
+  assistant: 'Photo catalogue, smart auto-replies, team inbox for your staff (up to 3), assign chats to staff, customer labels & notes, trigger-word FAQ answers',
+  sales: 'Everything in WhatsApp Assistant, plus cart & checkout, EcoCash/card/cash, order fulfilment, stock & order tracking, sales records & reports',
+  ai: 'Everything in Sales Bot, plus understands any wording, learns your documents, recommends products, smart follow-ups, chat summaries',
+  enterprise: 'Custom business workflows, many numbers & branches, ERP & CRM integrations, custom AI agents, advanced analytics, custom dashboards',
+};
+const EXTRAS_FACTS =
+  `EVERY BOT INCLUDES: its own WhatsApp number, its own admin portal, hand-over to the owner when needed, English & Shona, hosting & updates included, and the number setup done by Hovina. Hovina builds it, runs it and looks after it.\n` +
+  `BOT EXTRAS AND NO SURPRISES: a website with your bot from $60; promo messages you send cost Meta's fee (Meta charges it, Hovina does not set it); chats that customers start are free; the monthly plan can be cancelled any time.\n` +
+  `WEBSITE EXTRAS: inbox in your admin portal +$30; extra email address +$5; care plan (changes & help) $10 a month. The only yearly cost is your domain name, which is registered in your name; hosting is free, always. Every website has a WhatsApp line where customers reach you and looks great on every phone.`;
+/** How a job goes from "yes" to handover, in plain steps (what we need, what Hovina does). Kept free of technical detail on purpose. */
+const PROCESS_FACTS =
+  `HOW WE WORK, STEP BY STEP (what to tell a customer who asks "how does it work", "what do you need from me", "what happens after I pay"):\n` +
+  `WHATSAPP BOT (any plan):\n` +
+  `  1. They pick a plan in this chat and pay the setup fee by EcoCash.\n` +
+  `  2. We need from them: company documents (to register the business with Meta and for EcoCash, if not already done), a new SIM card for the bot's own number, their products or services with prices and photos, business details (hours, location, delivery), and their most common customer questions with answers.\n` +
+  `  3. We then: register the business with Meta, set up the bot on its own number, load their products and info, set up the replies (and for Sales Bot and above the orders and EcoCash payments), set up the hand-over to them, and give them their admin portal and phone notifications.\n` +
+  `  4. We test it with them, then it goes live. The monthly fee starts once it is live.\n` +
+  `  5. Handover: they get their admin portal login and a short guide; Hovina hosts it and keeps it updated.\n` +
+  `LANDING PAGE (one page) and BUSINESS WEBSITE (up to 5 pages):\n` +
+  `  1. They pick a package and pay the once-off price by EcoCash.\n` +
+  `  2. We need: business name, logo if they have one, photos, what to say (about, services, prices, contact details, map location), their WhatsApp number, phone and email, and any sites or colours they like for the look.\n` +
+  `  3. We then: design and build it, send a preview link to look at on their phone, make their changes, add the contact form and WhatsApp button, set up the info@ email that reaches their WhatsApp, and get it showing on Google.\n` +
+  `  4. We put it online on free hosting; their domain name is registered in their name.\n` +
+  `  5. Handover: they get the live site and one month of free support.\n` +
+  `E-COMMERCE OR BOOKING WEBSITE (sells products or takes bookings, like a shop or a service business with online booking):\n` +
+  `  1. They pay the once-off price by EcoCash.\n` +
+  `  2. We need: everything for a business website, plus their products or services with prices and photos, how they work (opening hours, delivery or booking rules), and company details so customers can pay by EcoCash.\n` +
+  `  3. We then: build the shop or booking pages, set up checkout with EcoCash, card or cash, set up their admin portal (orders and stock, or bookings), test a real payment with them.\n` +
+  `  4. It goes live, and we show them how to use the admin portal.\n` +
+  `  5. Handover: one month of free support.\n` +
+  `WEB APPLICATION OR SYSTEM (portal, dashboard, management system): every one is different, so a person talks through what they need first and gives a quote. In general: we agree what it must do, build it in stages with previews to try, test it, put it live, and show them how to use it. Do not promise anything specific; send them to a person for the quote.\n` +
+  `ANIMATED VIDEO OR ADVERT: priced on what is needed; a person asks what they want and gives a quote.\n`;
+/** Prices (in US dollars) the AI may quote: the plans plus the extras on the flyers. */
+const EXTRA_PRICES = ['30', '5', '10', '60'];
+
+/** The plans and packages as plain facts for the AI, built from the same data the bot sells from (so they never drift apart). */
+export function offerFacts(): string {
+  const bots = PLANS.map((p) => `  • ${p.name}: ${p.price}. ${BOT_FEATURES[p.id] ?? p.body}`).join('\n');
+  const webs = WEB_PLANS.map((p) => `  • ${p.name}: ${p.price}. Includes: ${(p.all ?? p.points).join(', ')}.`).join('\n');
+  return `WHATSAPP BOT PLANS (setup fee paid once, then a monthly fee that only starts when the bot is live):\n${bots}\n\nWEBSITE PACKAGES (once-off, no monthly hosting fees):\n${webs}\n\n${EXTRAS_FACTS}\n\n${PROCESS_FACTS}`;
+}
 export interface AiAnswer { intent: AiIntent; reply: string }
 
 const NEXT_BUTTONS: Record<string, Btn[]> = {
@@ -517,26 +705,66 @@ export function parseAi(raw: string): AiAnswer | null {
     const j = JSON.parse(m[0]) as { intent?: string; reply?: string };
     const intent = String(j.intent ?? '').toLowerCase() as AiIntent;
     const reply = String(j.reply ?? '').trim();
-    if (!['smalltalk', 'website', 'bot', 'app', 'video', 'human'].includes(intent) || !reply) return null;
+    if (!['smalltalk', 'info', 'website', 'bot', 'app', 'video', 'human', 'prices', 'prices_web', 'demo'].includes(intent) || !reply) return null;
     return { intent, reply };
   } catch { return null; }
 }
 
 /** A reply the AI may send: short, no prices or links we don't have. */
+const ALLOWED_PRICES = new Set([...PLANS, ...WEB_PLANS].flatMap((p) => [...p.price.matchAll(/\$(\d+(?:\.\d+)?)/g)].map((m) => String(Number(m[1])))).concat(EXTRA_PRICES));
 export function safeAiReply(reply: string): boolean {
   if (reply.length > 700) return false;
   const prices = reply.match(/(?:\$|usd\s?|us\$)\s?(\d[\d,.]*)/gi) ?? [];
-  if (prices.some((p) => !['60', '120', '350'].includes(p.replace(/[^\d.]/g, '').replace(/\.+$/, '').replace(/\.0+$/, '')))) return false;
+  if (prices.some((p) => !ALLOWED_PRICES.has(String(Number(p.replace(/[^\d.]/g, '').replace(/\.+$/, '')))))) return false;
   const links = reply.match(/(https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|co\.zw|net|org|io|app)\b\S*/gi) ?? [];
   if (links.some((l) => !/hovina\.co\.zw/i.test(l))) return false;
+  if (/\b\d+\s*(-|to)?\s*\d*\s*(business\s)?(days?|weeks?|months?)\b/i.test(reply) && !/\/\s*month|per month|a month|month of free support/i.test(reply)) return false;   // no invented timelines
+  if (/\b(discount|refund|guarantee[ds]?|money[- ]back|% off)\b/i.test(reply)) return false;                                                                   // no promises about money
   return true;
 }
 
 /** Turn the AI's answer into what we send. `fallback` is what the rules would have done. */
+const IN_FLOW = ['plans', 'web_plans', 'pay_number'];
 export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallback: Decision): Decision {
   if (!ai || !safeAiReply(ai.reply)) return fallback;
-  if (ai.intent === 'bot') return startIntake(c, now, c.source ?? 'chat: bot');
+  if (ai.intent === 'prices' || ai.intent === 'prices_web') {
+    // They asked how much: show the plan cards (with Pay with EcoCash / Talk to a consultant) and carry on from there.
+    const web = ai.intent === 'prices_web';
+    return {
+      replies: [{ type: 'text', body: ai.reply }, plansCarousel(web)],
+      patch: { intake_step: web ? 'web_plans' : 'plans', intake_at: now, lead: 1, interest: c.interest ?? (web ? 'website' : 'bot'), source: c.source ?? `chat: ${web ? 'website' : 'bot'}`, ...(inHumanMode(c, now) ? { mode: 'bot', human_until: 0 } : {}) },
+      why: `ai: ${ai.intent}`,
+    };
+  }
+  if (ai.intent === 'demo') {
+    // They asked to see it: send the demo video of a shop bot, then offer the plans.
+    const ex = EXAMPLES.sales!;
+    return {
+      replies: [{ type: 'video', link: `${SITE}/bot-plans/${ex.file}`, caption: ex.caption }, { type: 'buttons', body: ai.reply, buttons: [{ id: 'start_bot', title: 'See plans & prices' }, TALK] }],
+      patch: { lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', welcomed_at: now },
+      alert: inHumanMode(c, now) ? 'waiting' : undefined,
+      why: 'ai: demo',
+    };
+  }
+  // A question in the middle of the plans or the payment: answer it and keep their place (a person only if the AI says so).
+  const mid = c.intake_step && IN_FLOW.includes(c.intake_step) && ai.intent !== 'human';
+  if (mid) {
+    const nudge = c.intake_step === 'pay_number' ? "\n\nSend your EcoCash number when you're ready, or type *talk to someone*." : "\n\nWhen you're ready, tap *Pay with EcoCash* on a plan above, or *Talk to a consultant*.";
+    return { replies: [{ type: 'text', body: ai.reply + nudge }], patch: { intake_at: now }, why: 'ai: question mid-flow' };
+  }
   const waiting = inHumanMode(c, now);
+  if (ai.intent === 'info') {
+    return { replies: [{ type: 'text', body: ai.reply }], patch: { welcomed_at: now }, alert: waiting ? 'waiting' : undefined, why: 'ai: info' };
+  }
+  if (ai.intent === 'bot') {
+    // Answer the question, then offer the plans (nobody is pushed into the questions or handed over just for asking).
+    return {
+      replies: [{ type: 'buttons', body: ai.reply, buttons: [{ id: 'start_bot', title: 'See plans & prices' }, TALK] }],
+      patch: { lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', welcomed_at: now },
+      alert: waiting ? 'waiting' : undefined,
+      why: 'ai: bot',
+    };
+  }
   if (ai.intent === 'smalltalk') {
     return { replies: [{ type: 'text', body: ai.reply }], patch: { welcomed_at: now }, alert: waiting ? 'waiting' : undefined, why: 'ai: small talk' };
   }

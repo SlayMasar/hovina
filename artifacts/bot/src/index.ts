@@ -1,6 +1,7 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
-import { BOT_JOBS, aiDecision, decide, teamReplied, type Contact, type Incoming } from './logic.ts';
+import type { Reply } from './logic.ts';
+import { BOT_JOBS, NUDGE_AFTER, PLANS, WEB_PLANS, aiDecision, decide, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { fetchMedia, markRead, sendFile, sendReply, sendText, validSignature } from './wa.ts';
 import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
@@ -25,6 +26,10 @@ export default {
       return json({ error: 'Something went wrong' }, 500);
     }
     return env.ASSETS.fetch(req);
+  },
+  /** Every minute: settle EcoCash requests that were approved (or declined) on the customer's phone while they were not chatting. */
+  async scheduled(_event: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(sweepPayments(env).catch((e) => console.error('payment sweep', e)));
   },
 };
 
@@ -163,12 +168,92 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
   // Nothing specific in the rules: let the AI understand it (small talk, Shona, other wording), within the caps.
   if (decision.askAi) decision = aiDecision(c, await askAi(env, phone, d.text, c.name), t, decision);
   if (Object.keys(decision.patch).length) await patchContact(env, phone, decision.patch as Record<string, unknown>);
-  for (const reply of decision.replies) {
-    const r = await sendReply(env, phone, reply);
-    const shown = reply.type === 'text' ? reply.body : reply.type === 'video' ? `🎬 ${reply.caption}` : reply.type === 'carousel' ? `${reply.body}\n${reply.cards.map((c) => '🖼️ ' + c.body.split('\n').join(' · ')).join('\n')}` : reply.type === 'flow' ? `${reply.body}\n[📝 ${reply.cta}]` : `${reply.type === 'card' ? '🖼️ ' : ''}${reply.body}\n[${(reply.type === 'list' ? reply.rows : reply.buttons).map((b) => b.title).join(' | ')}]`;
-    await logMessage(env, phone, 'out', 'bot', reply.type === 'text' ? 'text' : 'buttons', shown, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
-  }
+  for (const reply of decision.replies) await deliver(env, phone, reply);
+  if (decision.charge) await startCharge(env, phone, c, decision.charge);
+  if (decision.checkPay) await settlePayment(env, SITE, phone, 'customer');
   if (decision.alert) await alertTeam(env, req, phone, c, decision.alert, d, decision.summary);
+}
+
+/** Send one reply to a customer and log it in the inbox. */
+async function deliver(env: Env, phone: string, reply: Reply): Promise<void> {
+  const r = await sendReply(env, phone, reply);
+  const shown = reply.type === 'text' ? reply.body : reply.type === 'video' ? `🎬 ${reply.caption}` : reply.type === 'carousel' ? `${reply.body}\n${reply.cards.map((c) => '🖼️ ' + c.body.split('\n').join(' · ')).join('\n')}` : reply.type === 'flow' ? `${reply.body}\n[📝 ${reply.cta}]` : `${reply.type === 'card' ? '🖼️ ' : ''}${reply.body}\n[${(reply.type === 'list' ? reply.rows : reply.buttons).map((b) => b.title).join(' | ')}]`;
+  await logMessage(env, phone, 'out', 'bot', reply.type === 'text' ? 'text' : 'buttons', shown, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
+}
+
+// ---------- paying for a plan (EcoCash through Mejesi's Pesepay) ----------
+
+const SITE = 'https://hovina.co.zw';
+const PAY_EXPIRES = 15 * 60_000;     // a request nobody approved in 15 minutes is given up
+
+/** Send the EcoCash request. Mejesi (service binding) talks to Pesepay, so no Pesepay keys are kept here. */
+async function startCharge(env: Env, phone: string, c: Contact, charge: { phone: string; planId: string; amount: number }): Promise<void> {
+  const planName = [...PLANS, ...WEB_PLANS].find((p) => p.id === charge.planId)?.name ?? charge.planId;
+  const t = now();
+  const fail = async (why: string) => {
+    console.error('EcoCash request not sent', why);
+    await patchContact(env, phone, { intake_step: 'pay_number', pay_ref: null, pay_poll: null });
+    for (const r of payFailedReplies({ ...c, pay_amount: charge.amount }, 'unavailable')) await deliver(env, phone, r);
+    if (!env.MEJESI) await notifyOwners(env, phone, `⚠️ ${c.name ?? 'A customer'} (+${phone}) tried to pay ${charge.amount} for the ${planName} but payments are not connected (MEJESI binding missing).`);
+  };
+  if (!env.MEJESI) return fail('no MEJESI binding');
+  try {
+    const r = await env.MEJESI.createPayment({ phone: charge.phone, amount: charge.amount, reason: `Hovina ${planName} setup`, reference: `hovina-${phone}-${charge.planId}-${Math.floor(t / 1000)}` });
+    if (!r.ok || !r.reference) return fail(r.error ?? 'no reference');
+    await patchContact(env, phone, { pay_ref: r.reference, pay_poll: r.pollUrl ?? null, pay_at: t });
+    await env.DB.prepare('INSERT INTO payments (phone, plan, amount, ecocash, reference, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(phone, charge.planId, charge.amount, charge.phone, r.reference, 'pending', t).run();
+  } catch (e) {
+    return fail(String(e));
+  }
+}
+
+/** Look up the open payment of this chat and act on it: paid → thank them and tell the owner; declined/expired → ask again; still waiting → say so (only when the customer asked). */
+async function settlePayment(env: Env, siteBase: string, phone: string, by: 'customer' | 'sweep'): Promise<void> {
+  const c = await getContact(env, phone);
+  if (!c || c.intake_step !== 'pay_wait') return;
+  if (!c.pay_ref || !env.MEJESI) {
+    if (by === 'customer') await deliver(env, phone, { type: 'text', body: 'One moment, the payment request is still being sent… ⏳' });
+    return;
+  }
+  let status: 'paid' | 'failed' | 'pending';
+  try { status = await env.MEJESI.checkPayment(c.pay_ref, c.pay_poll ?? undefined); } catch (e) { console.error('payment check', e); return; }
+  const t = now();
+  if (status === 'pending' && t - (c.pay_at ?? t) > PAY_EXPIRES) status = 'failed';
+  if (status === 'pending') {
+    if (by === 'customer') await deliver(env, phone, { type: 'text', body: `⏳ Still waiting for your approval. Check your phone for the EcoCash prompt and enter your PIN.\n\nNo prompt? Send a different EcoCash number.` });
+    return;
+  }
+  // Only one caller (the customer's message or the minute sweep) may settle it.
+  const claim = await env.DB.prepare(`UPDATE contacts SET intake_step = ? WHERE phone = ? AND intake_step = 'pay_wait' AND pay_ref = ?`).bind(status === 'paid' ? 'paid' : 'pay_number', phone, c.pay_ref).run();
+  if (!claim.meta?.changes) return;
+  await env.DB.prepare('UPDATE payments SET status = ?, settled_at = ? WHERE reference = ?').bind(status === 'paid' ? 'paid' : 'failed', t, c.pay_ref).run();
+  if (status === 'paid') {
+    const d = paidDecision(c, t);
+    await patchContact(env, phone, d.patch as Record<string, unknown>);
+    for (const r of d.replies) await deliver(env, phone, r);
+    await notifyOwners(env, phone, paidAlert(c, `${siteBase}/Ctrl/inbox?c=${phone}`));
+  } else {
+    for (const r of payFailedReplies(c, t - (c.pay_at ?? t) > PAY_EXPIRES ? 'expired' : 'failed')) await deliver(env, phone, r);
+  }
+}
+
+async function sweepPayments(env: Env): Promise<void> {
+  const rows = await env.DB.prepare(`SELECT phone FROM contacts WHERE intake_step = 'pay_wait' AND pay_ref IS NOT NULL LIMIT 25`).all<{ phone: string }>();
+  for (const r of rows.results) await settlePayment(env, SITE, r.phone, 'sweep').catch((e) => console.error('settle', r.phone, e));
+  // Tapped "Pay with EcoCash" an hour ago and nothing was paid: tell the team once, so the lead is not forgotten.
+  const t = now();
+  const idle = await env.DB.prepare(`SELECT phone FROM contacts WHERE intake_step IN ('pay_number','pay_wait') AND pay_plan IS NOT NULL AND pay_nudged IS NULL AND intake_at <= ? AND intake_at > ? LIMIT 25`).bind(t - NUDGE_AFTER, t - 48 * 3600_000).all<{ phone: string }>();
+  for (const r of idle.results) {
+    const claim = await env.DB.prepare(`UPDATE contacts SET pay_nudged = ? WHERE phone = ? AND pay_nudged IS NULL AND intake_step IN ('pay_number','pay_wait')`).bind(t, r.phone).run();
+    if (!claim.meta?.changes) continue;
+    const c = await getContact(env, r.phone);
+    if (c) await notifyOwners(env, r.phone, nudgeAlert(c, `${SITE}/Ctrl/inbox?c=${r.phone}`));
+  }
+}
+
+/** A plain WhatsApp note to the owner/team (not the customer it is about). */
+async function notifyOwners(env: Env, about: string, body: string): Promise<void> {
+  for (const o of await alertPhones(env)) if (o !== about) await sendText(env, o, body).catch(() => null);
 }
 
 /** Tell the team on WhatsApp. New leads and handovers always; a customer waiting in a handled chat at most every 30 minutes. */
