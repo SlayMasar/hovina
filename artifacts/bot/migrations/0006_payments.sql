@@ -6,6 +6,7 @@ ALTER TABLE contacts ADD COLUMN pay_ref TEXT;        -- Pesepay reference of the
 ALTER TABLE contacts ADD COLUMN pay_poll TEXT;       -- Pesepay poll url of the open request
 ALTER TABLE contacts ADD COLUMN pay_at INTEGER;      -- when the request was sent
 ALTER TABLE contacts ADD COLUMN paid_at INTEGER;     -- when the money arrived
+ALTER TABLE contacts ADD COLUMN pay_nudged INTEGER;  -- when the team was told they tapped pay an hour ago and did not pay
 
 CREATE TABLE IF NOT EXISTS payments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

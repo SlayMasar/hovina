@@ -38,6 +38,7 @@ export interface Contact {
   pay_poll?: string | null;      // Pesepay poll url
   pay_at?: number | null;        // when the request was sent
   paid_at?: number | null;
+  pay_nudged?: number | null;    // when the team was told they tapped pay but did not pay
 }
 
 export interface Incoming {
@@ -383,7 +384,7 @@ function askNumber(p: AnyPlan, fee: number, again = false, intro = ''): Reply[] 
 }
 
 function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
-  const patch = { intake_chosen: p.id, intake_step: 'pay_number', intake_at: now, pay_plan: p.id, pay_amount: fee, pay_phone: null, pay_ref: null, pay_poll: null, pay_at: null };
+  const patch = { intake_chosen: p.id, intake_step: 'pay_number', intake_at: now, pay_plan: p.id, pay_amount: fee, pay_phone: null, pay_ref: null, pay_poll: null, pay_at: null, pay_nudged: null };
   return {
     replies: askNumber(p, fee, false, `Great choice! 🙌 You picked the *${p.name}*.\n\n`),
     patch,
@@ -434,6 +435,13 @@ export function paidAlert(c: Contact, link: string): string {
   const p = planOf(c.pay_plan);
   return `💰 *PAID*: ${c.name ?? 'Someone'} (+${c.phone}) paid ${usd(c.pay_amount ?? 0)} (setup) for the *${p?.name ?? c.pay_plan}*\n` +
     `\n${intakeSummary(c)}\n\n📱 EcoCash ${c.pay_phone ? localNumber(c.pay_phone) : ''}${c.pay_ref ? ` · ref ${c.pay_ref}` : ''}\n\nNext: get their ${isWeb(c.pay_plan) ? 'logo, photos and content' : 'documents and SIM'}.\nChat: ${link}`;
+}
+
+/** The team's nudge: they tapped Pay with EcoCash an hour ago and nothing was paid. */
+export const NUDGE_AFTER = HOUR;
+export function nudgeAlert(c: Contact, link: string): string {
+  const p = planOf(c.pay_plan);
+  return `⏳ *Tapped pay, no payment yet*: ${c.name ?? 'Someone'} (+${c.phone}) chose the *${p?.name ?? c.pay_plan}* (${usd(c.pay_amount ?? 0)} setup) and stopped${c.pay_phone ? ' after the EcoCash request' : ' before sending an EcoCash number'}.\n\n${intakeSummary(c)}\n\nFollow up: ${link}`;
 }
 
 export function payFailedReplies(c: Contact, reason: 'failed' | 'expired' | 'unavailable'): Reply[] {

@@ -1,7 +1,7 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
-import { BOT_JOBS, PLANS, WEB_PLANS, aiDecision, decide, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
+import { BOT_JOBS, NUDGE_AFTER, PLANS, WEB_PLANS, aiDecision, decide, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { fetchMedia, markRead, sendFile, sendReply, sendText, validSignature } from './wa.ts';
 import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
@@ -240,6 +240,15 @@ async function settlePayment(env: Env, siteBase: string, phone: string, by: 'cus
 async function sweepPayments(env: Env): Promise<void> {
   const rows = await env.DB.prepare(`SELECT phone FROM contacts WHERE intake_step = 'pay_wait' AND pay_ref IS NOT NULL LIMIT 25`).all<{ phone: string }>();
   for (const r of rows.results) await settlePayment(env, SITE, r.phone, 'sweep').catch((e) => console.error('settle', r.phone, e));
+  // Tapped "Pay with EcoCash" an hour ago and nothing was paid: tell the team once, so the lead is not forgotten.
+  const t = now();
+  const idle = await env.DB.prepare(`SELECT phone FROM contacts WHERE intake_step IN ('pay_number','pay_wait') AND pay_plan IS NOT NULL AND pay_nudged IS NULL AND intake_at <= ? AND intake_at > ? LIMIT 25`).bind(t - NUDGE_AFTER, t - 48 * 3600_000).all<{ phone: string }>();
+  for (const r of idle.results) {
+    const claim = await env.DB.prepare(`UPDATE contacts SET pay_nudged = ? WHERE phone = ? AND pay_nudged IS NULL AND intake_step IN ('pay_number','pay_wait')`).bind(t, r.phone).run();
+    if (!claim.meta?.changes) continue;
+    const c = await getContact(env, r.phone);
+    if (c) await notifyOwners(env, r.phone, nudgeAlert(c, `${SITE}/Ctrl/inbox?c=${r.phone}`));
+  }
 }
 
 /** A plain WhatsApp note to the owner/team (not the customer it is about). */

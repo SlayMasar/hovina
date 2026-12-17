@@ -1,7 +1,7 @@
 // Run: pnpm --filter @workspace/bot test   (or: node artifacts/bot/test/logic.test.ts)
 // The Hovina bot's rules: when it speaks, when it stays quiet, when it hands over to a person.
 declare const process: { exit(code: number): never };
-import { ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
+import { nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -228,6 +228,9 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('waiting: a sticker gets nothing', d.replies.length, 0);
   const paid = paidDecision(apply(p, { pay_ref: 'REF1' }), T0 + 90_000);
   eq('paid: thanks, back to the team for 48h, step cleared', [paid.replies[0].type === 'text' && paid.replies[0].body.startsWith('✅ Payment received: *$100*') && paid.replies[1].type === 'text' && paid.replies[1].body.includes('What we need from you') && paid.replies[1].body.includes('A new SIM card'), paid.patch.mode, paid.patch.intake_step, paid.patch.human_until, paid.patch.paid_at], [true, 'human', null, T0 + 90_000 + 48 * HOUR, T0 + 90_000]);
+  const n = nudgeAlert(apply(p, { intake_business: 'Salon' }), 'https://hovina.co.zw/Ctrl/inbox?c=263771234567');
+  eq('nudge: who, plan, fee, where they stopped, lead summary, link', [n.includes('Tapped pay, no payment yet'), n.includes('WhatsApp Assistant'), n.includes('$100'), n.includes('after the EcoCash request'), n.includes('Salon'), n.includes('/Ctrl/inbox?c=')], [true, true, true, true, true, true]);
+  eq('nudge: before a number was sent', nudgeAlert(apply(p, { pay_phone: null }), 'x').includes('before sending an EcoCash number'), true);
   const a = paidAlert(apply(p, { pay_ref: 'REF1' }), 'https://hovina.co.zw/Ctrl/inbox?c=263771234567');
   eq('owner is told: who, how much, which plan, ref, link', [a.includes('PAID'), a.includes('$100'), a.includes('WhatsApp Assistant'), a.includes('0771234567'), a.includes('REF1'), a.includes('/Ctrl/inbox?c=')], [true, true, true, true, true, true]);
   eq('a declined payment asks for the number again with Talk to a person', payFailedReplies(p, 'failed').map((r) => r.type === 'text' && r.body.includes('didn\'t go through')), [true]);
