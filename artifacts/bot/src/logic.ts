@@ -362,10 +362,10 @@ export const localNumber = (p: string) => '0' + p.replace(/^263/, '');
 /** What a client must send us, by plan. The Assistant needs no EcoCash papers (customers do not pay inside the chat); Sales Bot and above do; the AI Bot also needs documents to learn from. */
 export function botNeeds(planId?: string | null): string[] {
   const base = [
-    'Your company registration certificate, to register your business with Meta',
-    "A new SIM card for the bot's own WhatsApp number (or any number of yours that is not on WhatsApp)",
-    'Your products or services with prices and photos (the catalogue on your current WhatsApp is a good start)',
-    'Your opening hours, location and the questions customers ask most',
+    'Your company registration certificate (to register your business with Meta)',
+    "A new SIM card for the bot's own WhatsApp number (or any of your phone numbers that's not already on WhatsApp)",
+    'Your products list with prices and photos (the catalogue on your current WhatsApp is a good start)',
+    'Your opening hours, location and the questions customers ask most, and other info you think we should train the assistant to be able to answer',
   ];
   if (planId === 'sales' || planId === 'ai') base.splice(1, 0, 'Your company details for EcoCash, so customers can pay you inside the chat');
   if (planId === 'ai') base.push('Your documents (price lists, policies, FAQs) for the AI to learn from');
@@ -375,7 +375,7 @@ const howBot = (planId?: string | null) =>
   "Here's how it works 👇\n\n" +
   `We set up a WhatsApp bot on its own number, linked to your products and company info. Customers can browse, enquire${planId === 'sales' || planId === 'ai' ? ', place orders and pay' : ''}, and you get the notifications on your phone and on your web dashboard.\n\n` +
   '*What we need from you:*\n' + botNeeds(planId).map((n) => `• ${n}`).join('\n') + '\n\n' +
-  'We do the setup ✅';
+  'We do the whole setup, and start as soon as we have these ✅';
 const HOW_WEB =
   "Here's how it works 👇\n\n" +
   'We design and build your website, send you a preview link to look at on your phone, make your changes, then put it online with free hosting.\n\n' +

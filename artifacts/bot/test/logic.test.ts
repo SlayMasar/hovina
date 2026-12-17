@@ -290,7 +290,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
 }
 {
   const a1 = botNeeds('assistant').join(' | '), s1 = botNeeds('sales').join(' | '), a3 = botNeeds('ai').join(' | ');
-  eq('Assistant ($100) needs no EcoCash papers: certificate, SIM or a number not on WhatsApp, products, hours', [/EcoCash/.test(a1), /registration certificate/.test(a1), /not on WhatsApp/.test(a1), /prices and photos/.test(a1), /opening hours/.test(a1)], [false, true, true, true, true]);
+  eq('Assistant ($100) needs no EcoCash papers: certificate, SIM or a number not on WhatsApp, products, hours', [/EcoCash/.test(a1), /registration certificate/.test(a1), /not already on WhatsApp/.test(a1), /prices and photos/.test(a1), /opening hours/.test(a1), /train the assistant/.test(a1)], [false, true, true, true, true, true]);
   eq('Sales Bot also needs EcoCash company details; AI Bot also its documents', [/EcoCash/.test(s1), /documents/.test(s1), /EcoCash/.test(a3), /documents \(price lists/.test(a3)], [true, false, true, true]);
   const paidA = paidDecision(apply(fresh(), { pay_plan: 'assistant', pay_amount: 100 }), T0).replies[1];
   const paidS = paidDecision(apply(fresh(), { pay_plan: 'sales', pay_amount: 200 }), T0).replies[1];
