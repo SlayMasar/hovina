@@ -31,6 +31,13 @@ export interface Contact {
   intake_wants?: string | null;
   intake_plan?: string | null;
   intake_chosen?: string | null;
+  pay_plan?: string | null;      // plan being paid for
+  pay_amount?: number | null;    // USD charged now (the setup fee)
+  pay_phone?: string | null;     // EcoCash number charged, 2637...
+  pay_ref?: string | null;       // Pesepay reference
+  pay_poll?: string | null;      // Pesepay poll url
+  pay_at?: number | null;        // when the request was sent
+  paid_at?: number | null;
 }
 
 export interface Incoming {
@@ -57,6 +64,8 @@ export interface Decision {
   why: string;                // short label, for the inbox and tests
   askAi?: boolean;            // the rules had nothing specific: the AI may answer instead (see aiDecision)
   summary?: string;           // a ready lead summary for the team's alert
+  charge?: { phone: string; planId: string; amount: number };  // send this EcoCash payment request (the Worker does it, through Mejesi's Pesepay)
+  checkPay?: boolean;         // look up whether the pending payment went through
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
@@ -322,6 +331,109 @@ function jobsList(c: Contact, first: boolean): Reply {
   };
 }
 
+// ---------- paying for a chosen plan (EcoCash via Pesepay) ----------
+
+/** What is charged now: the setup fee ("$100 setup + $20/month" → 100, "$60 once-off" → 60). Null for "Let's talk" plans, which a person quotes. */
+export function setupFee(p: { price: string }): number | null {
+  const m = /^\$(\d+(?:\.\d+)?)/.exec(p.price);
+  return m ? Number(m[1]) : null;
+}
+const monthlyOf = (p: { price: string }): number | null => {
+  const m = /\+\s*\$(\d+(?:\.\d+)?)\s*\/\s*month/.exec(p.price);
+  return m ? Number(m[1]) : null;
+};
+export const usd = (n: number) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
+
+/** An EcoCash (Econet) number typed any usual way → 263771234567, or null. */
+export function ecoNumber(text: string): string | null {
+  const d = String(text ?? '').replace(/[\s()+-]/g, '');
+  const m = /^(?:263|0)?(7[78]\d{7})$/.exec(d);
+  return m ? '263' + m[1] : null;
+}
+export const localNumber = (p: string) => '0' + p.replace(/^263/, '');
+
+const HOW_BOT =
+  "Here's how it works 👇\n\n" +
+  'We set up a WhatsApp bot on its own number, linked to your products and company info. Customers can browse, enquire and place orders, and you get the notifications on your phone and on your web dashboard.\n\n' +
+  '*What we need from you:*\n' +
+  '• Company documents, to register your business with Meta and for EcoCash (if you don\'t have these set up already)\n' +
+  '• A new SIM card to connect the bot to\n\n' +
+  'We do the setup ✅';
+const HOW_WEB =
+  "Here's how it works 👇\n\n" +
+  'We design and build your website and put it online, free hosting included.\n\n' +
+  '*What we need from you:*\n' +
+  '• Your business name, logo and a few photos\n' +
+  '• What to put on it: services, prices, contact details\n' +
+  '• Company documents, only if you want EcoCash or card payments on the site\n\n' +
+  'We do the build ✅';
+
+function askNumber(p: AnyPlan, fee: number, again = false): Reply[] {
+  const month = monthlyOf(p);
+  const head = again
+    ? "That doesn't look like an EcoCash number. EcoCash numbers start with 077 or 078 🙂\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567*."
+    : `To get started, the setup fee for the *${p.name}* is *${usd(fee)}*${month ? ` (the ${usd(month)}/month only starts once it is live)` : ''}. We'll send an EcoCash payment request to your phone.\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567* 👇`;
+  return [{ type: 'buttons', body: head, buttons: [TALK] }];
+}
+
+function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
+  const patch = { intake_chosen: p.id, intake_step: 'pay_number', intake_at: now, pay_plan: p.id, pay_amount: fee, pay_phone: null, pay_ref: null, pay_poll: null, pay_at: null };
+  return {
+    replies: [{ type: 'text', body: `Great choice! 🙌 You picked the *${p.name}*.\n\n${isWeb(p.id) ? HOW_WEB : HOW_BOT}` }, ...askNumber(p, fee)],
+    patch,
+    alert: 'plan chosen',
+    summary: intakeSummary({ ...c, ...patch }),
+    why: 'plan chosen: asking for the EcoCash number',
+  };
+}
+
+/** The pay_number / pay_wait steps. A question (or a request for a person) goes to the team, as everywhere else. */
+function payStep(c: Contact, m: Incoming, now: number): Decision | null {
+  const p = planOf(c.pay_plan);
+  const fee = c.pay_amount ?? (p ? setupFee(p) : null);
+  if (!p || fee == null) return finishIntake(c, now);
+  if (m.kind !== 'text') {
+    if (m.buttonId === 'pay_change') return { replies: askNumber(p, fee), patch: { intake_step: 'pay_number', intake_at: now }, why: 'pay: change number' };
+    return m.kind === 'button' || m.kind === 'interactive' ? { replies: [], patch: {}, why: 'pay: ignored button' } : finishIntake(c, now);
+  }
+  const num = ecoNumber(m.text);
+  if (num) {
+    return {
+      replies: [{ type: 'text', body: `📲 Sending a payment request of *${usd(fee)}* to *${localNumber(num)}*.\n\nCheck your phone and enter your EcoCash PIN to approve it. I'll confirm here as soon as it goes through ✅` }],
+      patch: { intake_step: 'pay_wait', intake_at: now, pay_phone: num, pay_ref: null, pay_poll: null, pay_at: now },
+      charge: { phone: num, planId: p.id, amount: fee },
+      why: 'pay: charge',
+    };
+  }
+  if (c.intake_step === 'pay_wait') return { replies: [], patch: { intake_at: now }, checkPay: true, why: 'pay: check' };
+  const words = (m.text ?? '').trim().split(/\s+/).length;
+  if ((m.text ?? '').includes('?') || words >= 3) return finishIntake(c, now);     // a question, not a number
+  return { replies: askNumber(p, fee, true), patch: { intake_at: now }, why: 'pay: not a number' };
+}
+
+/** After the money arrives: thank them and hand the chat to the team (the build itself is done by hand). */
+export function paidDecision(c: Contact, now: number): Decision {
+  const p = planOf(c.pay_plan);
+  const web = isWeb(c.pay_plan);
+  return {
+    replies: [{ type: 'text', body: `✅ Payment received: *${usd(c.pay_amount ?? 0)}* for the *${p?.name ?? 'plan'}*. Thank you! 🎉\n\nSend us what we need ${web ? '(logo, photos and what to put on the site)' : '(company documents, and the SIM details when you have it)'} right here in this chat, and someone from Hovina will start your ${web ? 'website' : 'bot'} setup and reply shortly 🙌` }],
+    patch: { intake_step: null, mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now, paid_at: now, lead: 1 },
+    why: 'paid',
+  };
+}
+
+/** The message that tells the owner someone paid. */
+export function paidAlert(c: Contact, link: string): string {
+  const p = planOf(c.pay_plan);
+  return `💰 *PAID*: ${c.name ?? 'Someone'} (+${c.phone}) paid ${usd(c.pay_amount ?? 0)} (setup) for the *${p?.name ?? c.pay_plan}*\n` +
+    `🏪 ${c.intake_business || 'Business not given'}\n📱 EcoCash ${c.pay_phone ? localNumber(c.pay_phone) : ''}${c.pay_ref ? ` · ref ${c.pay_ref}` : ''}\n\nNext: get their ${isWeb(c.pay_plan) ? 'logo, photos and content' : 'documents and SIM'}.\nChat: ${link}`;
+}
+
+export function payFailedReplies(c: Contact, reason: 'failed' | 'expired' | 'unavailable'): Reply[] {
+  const head = reason === 'failed' ? "The EcoCash payment didn't go through (it was declined or cancelled)." : reason === 'expired' ? "We didn't get an approval on your phone in time." : "We couldn't send the EcoCash request just now.";
+  return [{ type: 'buttons', body: `${head} 😕\n\nSend your EcoCash number again to retry (*${usd(c.pay_amount ?? 0)}*), or talk to a person.`, buttons: [TALK] }];
+}
+
 export function intakeSummary(c: Contact): string {
   const wants = wantsOf(c);
   const plan = planOf(c.intake_plan), chosen = planOf(c.intake_chosen);
@@ -354,6 +466,7 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
   if (!c.intake_step || now - (c.intake_at ?? 0) > INTAKE_HOURS * HOUR) return null;
   if (m.kind === 'sticker' || m.kind === 'reaction' || (m.kind === 'text' && PLEASANTRIES.test(t))) return { replies: [], patch: {}, why: 'intake: pleasantry' };
   if (has(t, HUMAN) || m.buttonId === 'human') return finishIntake(c, now);
+  if (c.intake_step === 'pay_number' || c.intake_step === 'pay_wait') return payStep(c, m, now);
   if (c.intake_step === 'business') {
     if (m.kind !== 'text') return finishIntake(c, now);                       // a photo or voice note: let a person look
     const business = (m.text || '').trim().slice(0, 500);
@@ -419,7 +532,9 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
     }
     const chosen = planOf(id.replace(/^choose_/, ''));
     if (id.startsWith('choose_') && chosen) {
-      return finishIntake(c, now, { intake_chosen: chosen.id }, `Great choice! 🙌 You picked the *${chosen.name}*. Someone from Hovina will reply right here shortly to get ${isWeb(chosen.id) ? 'your website' : 'your build'} started.`, 'plan chosen');
+      const fee = setupFee(chosen);
+      if (fee != null) return startPay(c, now, chosen, fee);     // pay the setup fee by EcoCash, right here
+      return finishIntake(c, now, { intake_chosen: chosen.id }, `Great choice! 🙌 You picked the *${chosen.name}*. This one is priced on what you need, so someone from Hovina will reply right here shortly to get ${isWeb(chosen.id) ? 'your website' : 'your build'} started.`, 'plan chosen');
     }
     return finishIntake(c, now);      // a question or anything else: the team takes it from here
   }

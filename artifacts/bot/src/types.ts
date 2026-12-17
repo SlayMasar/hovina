@@ -13,6 +13,12 @@ export interface D1Database {
 export interface Fetcher { fetch(req: Request): Promise<Response> }
 export interface ExecutionContext { waitUntil(p: Promise<unknown>): void }
 
+/** Mejesi's SchoolBridge (service binding to the mejesi-cf Worker): Pesepay EcoCash requests, so no Pesepay keys live here. */
+export interface PayBridge {
+  createPayment(input: { phone: string; amount: number; reason: string; reference: string }): Promise<{ ok: boolean; reference?: string; pollUrl?: string; error?: string }>;
+  checkPayment(reference: string, pollUrl?: string): Promise<'paid' | 'failed' | 'pending'>;
+}
+
 export interface Ai { run(model: string, input: unknown): Promise<unknown> }
 
 export interface Env {
@@ -25,6 +31,7 @@ export interface Env {
   VERIFY_TOKEN?: string;       // secret: webhook verify token
   APP_SECRET?: string;         // secret (optional): checks Meta's webhook signature
   WHATSAPP_DRY_RUN?: string;   // tests: log instead of sending
+  MEJESI?: PayBridge;          // service binding: EcoCash payments through Mejesi's Pesepay
   AI?: Ai;                     // Workers AI binding
   AI_DAILY_LIMIT?: string;     // most AI replies per day (default 500)
   BOT_JOBS_FLOW_ID?: string;   // the published WhatsApp Flow with the 'what should the bot do' tick boxes

@@ -1,7 +1,7 @@
 // Run: pnpm --filter @workspace/bot test   (or: node artifacts/bot/test/logic.test.ts)
 // The Hovina bot's rules: when it speaks, when it stays quiet, when it hands over to a person.
 declare const process: { exit(code: number): never };
-import { first, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
+import { ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -102,7 +102,7 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
   eq('"See an example" sends the shop-bot video, then Choose / Other plans', [g.replies[0].type, g.replies[1].type === 'buttons' && g.replies[1].buttons.map((x) => x.id)], ['video', ['choose_sales', 'plans_list']]);
   eq('"Other plans" shows the carousel again', decide(p, { kind: 'button', text: '📋 Other plans', buttonId: 'plans_list' }, T0 + 86_000).replies[0].type, 'carousel');
   g = decide(p, { kind: 'button', text: '✅ Choose this plan', buttonId: 'choose_sales' }, T0 + 87_000);
-  eq('choosing a plan: thank-you, handed to the team, alert with the plan', [g.replies[0].type === 'text' && g.replies[0].body.startsWith('Great choice!'), g.patch.mode, g.patch.intake_chosen, g.alert, g.summary?.includes('Chose: Sales Bot')], [true, 'human', 'sales', 'plan chosen', true]);
+  eq('choosing a plan: how it works + what we need, then asks for the EcoCash number (still the bot, Talk to a person kept), owner told', [g.replies[0].type === 'text' && g.replies[0].body.includes('What we need from you') && g.replies[0].body.includes('A new SIM card'), g.replies[1].type === 'buttons' && g.replies[1].body.includes('*$200*') && g.replies[1].body.includes('$30/month') && g.replies[1].buttons.map((b) => b.id), g.patch.mode, g.patch.intake_step, g.patch.intake_chosen, g.patch.pay_amount, g.alert, g.summary?.includes('Chose: Sales Bot')], [true, ['human'], undefined, 'pay_number', 'sales', 200, 'plan chosen', true]);
   g = decide(p, text('How long does it take to build?'), T0 + 87_000);
   eq('a question while looking at the plans goes to the team', [g.why, g.replies[0].type === 'text' && g.replies[0].body], ['intake done', 'Thanks! Someone from Hovina will reply right here shortly 🙌']);
 }
@@ -132,7 +132,7 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
   eq('Details: everything the package includes, Choose / Other packages', [r.replies[0].type === 'card' && r.replies[0].body.includes('• News you update'), r.replies[0].type === 'card' && r.replies[0].buttons.map((x) => x.id)], [true, ['choose_web_business', 'plans_list_web']]);
   eq('Other packages shows the website carousel again', (() => { const x = decide(w, { kind: 'button', text: '📋 Other packages', buttonId: 'plans_list_web' }, T0 + 3500).replies[0]; return x.type === 'carousel' && x.cards.length; })(), 4);
   r = decide(w, { kind: 'button', text: '✅ Choose', buttonId: 'choose_web_shop' }, T0 + 4000);
-  eq('choosing a package hands over with the package', [r.patch.mode, r.patch.intake_chosen, r.alert, r.summary?.includes('Chose: E-commerce Website'), r.replies[0].type === 'text' && r.replies[0].body.includes('your website started')], ['human', 'web_shop', 'plan chosen', true, true]);
+  eq('choosing a package asks to pay the website price', [r.patch.mode, r.patch.intake_chosen, r.patch.pay_amount, r.alert, r.summary?.includes('Chose: E-commerce Website'), r.replies[0].type === 'text' && r.replies[0].body.includes('logo and a few photos'), r.replies[1].type === 'buttons' && r.replies[1].body.includes('*$350*')], [undefined, 'web_shop', 350, 'plan chosen', true, true, true]);
   eq('BOT in the middle of the website flow switches to the bot flow', decide(w, text('bot'), T0 + 5000).why, 'intake: business?');
 }
 {
@@ -157,6 +157,8 @@ eq('that\'s all: the plans, lead alert with a summary', [d.why, d.alert, d.summa
 c = apply(c, d.patch);
 d = decide(c, { kind: 'button', text: '✅ Choose this plan', buttonId: 'choose_ai' }, T0 + 130_000);
 c = apply(c, d.patch);
+eq('AI Bot costs $400 to start', c.pay_amount, 400);
+c = apply(c, { intake_step: null, mode: 'human', human_until: T0 + 130_000 + 48 * HOUR, handover_at: T0 + 130_000 });   // (what a finished payment or a "talk to a person" does)
 eq('after that the bot is quiet', decide(apply(c, teamReplied(T0 + 200_000)), text('hello?'), T0 + 300_000).replies.length, 0);
 eq('texting BOT again later starts the questions again', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 3 * 24 * HOUR).why, 'intake: business?');
 eq('…but tapping "Get a quote" always starts them again', decide(apply(c, { mode: 'bot', human_until: 0 }), { kind: 'button', text: '✍️ Get a quote', buttonId: 'start_bot' }, T0 + 3 * 24 * HOUR).why, 'intake: business?');
@@ -196,6 +198,49 @@ eq('AI unavailable falls back to the rules', aiDecision(fresh(), null, T0, fb), 
 const team = apply(apply(fresh(), { mode: 'human', handover_at: T0, human_until: T0 + 24 * HOUR }), teamReplied(T0 + 60_000));
 eq('once the team replied, the AI is not asked at all', decide(team, text('Ndeipi shamwari'), T0 + 120_000).askAi, undefined);
 eq('thanks never asks the AI', decide(fresh(), text('thanks'), T0).askAi, undefined);
+
+// Paying for a chosen plan (EcoCash, Pesepay)
+eq('setup fees', [setupFee({ price: '$100 setup + $20/month' }), setupFee({ price: '$60 once-off' }), setupFee({ price: "Let's talk" })], [100, 60, null]);
+eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), ecoNumber('263771234567'), ecoNumber('077 123 4567'), ecoNumber('0712345678'), ecoNumber('hello'), ecoNumber('12345')], ['263771234567', '263781234567', '263771234567', '263771234567', null, null, null]);
+{
+  let p = apply(fresh(), { mode: 'bot', intake_step: 'plans', intake_at: T0, intake_business: 'Salon' });
+  d = decide(p, { kind: 'button', text: 'Choose', buttonId: 'choose_assistant' }, T0 + 1000);
+  p = apply(p, d.patch);
+  eq('Assistant: $100 setup, the $20/month waits until it is live', [d.replies[1].type === 'buttons' && d.replies[1].body.includes('*$100*') && d.replies[1].body.includes('$20/month only starts once it is live'), p.pay_plan, p.pay_amount], [true, 'assistant', 100]);
+  d = decide(p, text('hello what is this?'), T0 + 2000);
+  eq('a question while asked for the number goes to the team', [d.patch.mode, d.charge], ['human', undefined]);
+  d = decide(p, text('hmm'), T0 + 2000);
+  eq('not a number: asked again, Talk to a person kept', [d.why, d.charge, d.replies[0].type === 'buttons' && d.replies[0].buttons[0].id], ['pay: not a number', undefined, 'human']);
+  d = decide(p, { kind: 'button', text: '🙋 Talk to a person', buttonId: 'human' }, T0 + 2000);
+  eq('Talk to a person works during payment', [d.patch.mode, d.alert], ['human', 'new lead']);
+  d = decide(p, { kind: 'image', text: '' }, T0 + 2000);
+  eq('a photo during payment goes to the team', d.patch.mode, 'human');
+  d = decide(p, text('0771234567'), T0 + 3000);
+  eq('a number: charge $100 to it', [d.why, d.charge, d.patch.intake_step, d.patch.pay_phone, d.replies[0].type === 'text' && d.replies[0].body.includes('*$100*') && d.replies[0].body.includes('0771234567')], ['pay: charge', { phone: '263771234567', planId: 'assistant', amount: 100 }, 'pay_wait', '263771234567', true]);
+  p = apply(p, d.patch);
+  d = decide(p, text('I have paid'), T0 + 60_000);
+  eq('waiting: any message checks the payment (no reply of its own)', [d.checkPay, d.replies.length, d.charge], [true, 0, undefined]);
+  d = decide(p, text('0781112222'), T0 + 60_000);
+  eq('waiting: a new number charges again', [d.charge?.phone, d.patch.pay_phone], ['263781112222', '263781112222']);
+  d = decide(p, { kind: 'button', text: '🙋 Talk to a person', buttonId: 'human' }, T0 + 60_000);
+  eq('waiting: Talk to a person works', d.patch.mode, 'human');
+  d = decide(p, { kind: 'sticker', text: '' }, T0 + 60_000);
+  eq('waiting: a sticker gets nothing', d.replies.length, 0);
+  const paid = paidDecision(apply(p, { pay_ref: 'REF1' }), T0 + 90_000);
+  eq('paid: thanks, back to the team for 48h, step cleared', [paid.replies[0].type === 'text' && paid.replies[0].body.startsWith('✅ Payment received: *$100*'), paid.patch.mode, paid.patch.intake_step, paid.patch.human_until, paid.patch.paid_at], [true, 'human', null, T0 + 90_000 + 48 * HOUR, T0 + 90_000]);
+  const a = paidAlert(apply(p, { pay_ref: 'REF1' }), 'https://hovina.co.zw/Ctrl/inbox?c=263771234567');
+  eq('owner is told: who, how much, which plan, ref, link', [a.includes('PAID'), a.includes('$100'), a.includes('WhatsApp Assistant'), a.includes('0771234567'), a.includes('REF1'), a.includes('/Ctrl/inbox?c=')], [true, true, true, true, true, true]);
+  eq('a declined payment asks for the number again with Talk to a person', payFailedReplies(p, 'failed').map((r) => r.type === 'buttons' && [r.body.includes('didn\'t go through'), r.buttons[0].id]), [[true, 'human']]);
+}
+{
+  const e = apply(fresh(), { mode: 'bot', intake_step: 'plans', intake_at: T0 });
+  d = decide(e, { kind: 'button', text: 'Choose', buttonId: 'choose_enterprise' }, T0 + 1000);
+  eq('Enterprise ("Let\'s talk") is not charged: straight to a person', [d.patch.mode, d.patch.pay_amount, d.alert], ['human', undefined, 'plan chosen']);
+  d = decide(apply(e, { intake_step: 'web_plans' }), { kind: 'button', text: 'Choose', buttonId: 'choose_web_app' }, T0 + 1000);
+  eq('Web Application is not charged either', [d.patch.mode, d.patch.pay_amount], ['human', undefined]);
+  d = decide(apply(e, { intake_step: 'web_plans' }), { kind: 'button', text: 'Choose', buttonId: 'choose_web_landing' }, T0 + 1000);
+  eq('Landing Page: $60, no monthly mention', [d.patch.pay_amount, d.replies[1].type === 'buttons' && d.replies[1].body.includes('*$60*') && !d.replies[1].body.includes('/month')], [60, true]);
+}
 
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
