@@ -87,22 +87,22 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
 {
   const f = decide(apply(c, d.patch), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['answer', 'sell'], other: 'Remind clients a day before' } }, T0 + 80_000);
   eq('the form answers: a suggested plan + the plans catalogue, and the team gets the lead', [f.why, f.replies[0].type === 'text' && f.replies[0].body.includes('*Sales Bot*'), f.replies[1].type === 'carousel' && f.replies[1].cards.map((x) => [x.image.split('/').pop(), x.buttons.map((b) => b.id).join(',')]), f.alert, f.patch.mode],
-    ['intake: plans', true, [['card-assistant.jpg', 'choose_assistant,plan_assistant'], ['card-sales.jpg', 'choose_sales,plan_sales'], ['card-ai.jpg', 'choose_ai,plan_ai'], ['card-enterprise.jpg', 'choose_enterprise,plan_enterprise']], 'new lead', undefined]);
+    ['intake: plans', true, [['card-assistant.jpg', 'choose_assistant,human'], ['card-sales.jpg', 'choose_sales,human'], ['card-ai.jpg', 'choose_ai,human'], ['card-enterprise.jpg', 'human']], 'new lead', undefined]);
   eq('the lead summary has everything ticked, their note and the suggestion', [f.summary?.includes('Answer customers 24/7, Sell & take payments, Remind clients a day before'), f.summary?.includes('Suggested: Sales Bot')], [true, true]);
   eq('each carousel card lists its key points line by line', f.replies[1].type === 'carousel' && f.replies[1].cards[0].body, '*WhatsApp Assistant*\n$100 setup + $20/month\n\n• Photo catalogue\n• Smart auto-replies\n• Team inbox, up to 3 staff');
   let p = apply(apply(c, d.patch), f.patch);
   let g = decide(p, { kind: 'button', text: 'Sales Bot', buttonId: 'plan_sales' }, T0 + 85_000);
   eq('tapping a plan: its card (photo + what it includes) with Choose / See an example / Other plans', [g.replies[0].type, g.replies[0].type === 'card' && g.replies[0].image, g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id)],
-    ['card', 'https://hovina.co.zw/bot-plans/plan-sales.jpg', ['choose_sales', 'example_sales', 'plans_list']]);
+    ['card', 'https://hovina.co.zw/bot-plans/plan-sales.jpg', ['choose_sales', 'human', 'example_sales']]);
   g = decide(p, { kind: 'button', text: 'WhatsApp Assistant', buttonId: 'plan_assistant' }, T0 + 85_000);
-  eq('WhatsApp Assistant has its own example video', g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id), ['choose_assistant', 'example_assistant', 'plans_list']);
-  eq('Enterprise has no example video', (() => { const e = decide(p, { kind: 'button', text: 'Enterprise Bot', buttonId: 'plan_enterprise' }, T0 + 85_000).replies[0]; return e.type === 'card' && e.buttons.map((x) => x.id); })(), ['choose_enterprise', 'plans_list']);
+  eq('WhatsApp Assistant has its own example video', g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id), ['choose_assistant', 'human', 'example_assistant']);
+  eq('Enterprise has no example video', (() => { const e = decide(p, { kind: 'button', text: 'Enterprise Bot', buttonId: 'plan_enterprise' }, T0 + 85_000).replies[0]; return e.type === 'card' && e.buttons.map((x) => x.id); })(), ['human', 'plans_list']);
   { const v = decide(p, { kind: 'button', text: '🎬 See an example', buttonId: 'example_ai' }, T0 + 86_000).replies; eq('the AI Bot example sends its own video', [v[0].type === 'video' && v[0].link, v[1].type === 'buttons' && v[1].buttons[0].id], ['https://hovina.co.zw/bot-plans/ai-bot-demo.mp4', 'choose_ai']); }
   g = decide(p, { kind: 'button', text: '🎬 See an example', buttonId: 'example_sales' }, T0 + 86_000);
-  eq('"See an example" sends the shop-bot video, then Choose / Other plans', [g.replies[0].type, g.replies[1].type === 'buttons' && g.replies[1].buttons.map((x) => x.id)], ['video', ['choose_sales', 'plans_list']]);
+  eq('"See an example" sends the shop-bot video, then Choose / Other plans', [g.replies[0].type, g.replies[1].type === 'buttons' && g.replies[1].buttons.map((x) => x.id)], ['video', ['choose_sales', 'human', 'plans_list']]);
   eq('"Other plans" shows the carousel again', decide(p, { kind: 'button', text: '📋 Other plans', buttonId: 'plans_list' }, T0 + 86_000).replies[0].type, 'carousel');
   g = decide(p, { kind: 'button', text: '✅ Choose this plan', buttonId: 'choose_sales' }, T0 + 87_000);
-  eq('choosing a plan: how it works + what we need, then asks for the EcoCash number (still the bot, Talk to a person kept), owner told', [g.replies[0].type === 'text' && g.replies[0].body.includes('What we need from you') && g.replies[0].body.includes('A new SIM card'), g.replies[1].type === 'buttons' && g.replies[1].body.includes('*$200*') && g.replies[1].body.includes('$30/month') && g.replies[1].buttons.map((b) => b.id), g.patch.mode, g.patch.intake_step, g.patch.intake_chosen, g.patch.pay_amount, g.alert, g.summary?.includes('Chose: Sales Bot')], [true, ['human'], undefined, 'pay_number', 'sales', 200, 'plan chosen', true]);
+  eq('choosing a plan: asks for the EcoCash number with the price (no how-it-works yet, still the bot, Talk to a person kept), owner told', [g.replies.length, g.replies[0].type === 'buttons' && g.replies[0].body.includes('*$200*') && g.replies[0].body.includes('$30/month') && !g.replies[0].body.includes('What we need') && g.replies[0].buttons.map((b) => b.id), g.patch.mode, g.patch.intake_step, g.patch.intake_chosen, g.patch.pay_amount, g.alert, g.summary?.includes('Chose: Sales Bot')], [1, ['human'], undefined, 'pay_number', 'sales', 200, 'plan chosen', true]);
   g = decide(p, text('How long does it take to build?'), T0 + 87_000);
   eq('a question while looking at the plans goes to the team', [g.why, g.replies[0].type === 'text' && g.replies[0].body], ['intake done', 'Thanks! Someone from Hovina will reply right here shortly 🙌']);
 }
@@ -129,10 +129,10 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
     ['web: plans', true, ['card-web_landing.jpg', 'card-web_business.jpg', 'card-web_shop.jpg', 'card-web_app.jpg'], 'new lead', true]);
   w = apply(w, r.patch);
   r = decide(w, { kind: 'button', text: '📄 Details', buttonId: 'plan_web_business' }, T0 + 3000);
-  eq('Details: everything the package includes, Choose / Other packages', [r.replies[0].type === 'card' && r.replies[0].body.includes('• News you update'), r.replies[0].type === 'card' && r.replies[0].buttons.map((x) => x.id)], [true, ['choose_web_business', 'plans_list_web']]);
+  eq('Details: everything the package includes, Choose / Other packages', [r.replies[0].type === 'card' && r.replies[0].body.includes('• News you update'), r.replies[0].type === 'card' && r.replies[0].buttons.map((x) => x.id)], [true, ['choose_web_business', 'human', 'plans_list_web']]);
   eq('Other packages shows the website carousel again', (() => { const x = decide(w, { kind: 'button', text: '📋 Other packages', buttonId: 'plans_list_web' }, T0 + 3500).replies[0]; return x.type === 'carousel' && x.cards.length; })(), 4);
   r = decide(w, { kind: 'button', text: '✅ Choose', buttonId: 'choose_web_shop' }, T0 + 4000);
-  eq('choosing a package asks to pay the website price', [r.patch.mode, r.patch.intake_chosen, r.patch.pay_amount, r.alert, r.summary?.includes('Chose: E-commerce Website'), r.replies[0].type === 'text' && r.replies[0].body.includes('logo and a few photos'), r.replies[1].type === 'buttons' && r.replies[1].body.includes('*$350*')], [undefined, 'web_shop', 350, 'plan chosen', true, true, true]);
+  eq('choosing a package asks to pay the website price', [r.patch.mode, r.patch.intake_chosen, r.patch.pay_amount, r.alert, r.summary?.includes('Chose: E-commerce Website'), true, r.replies[0].type === 'buttons' && r.replies[0].body.includes('*$350*')], [undefined, 'web_shop', 350, 'plan chosen', true, true, true]);
   eq('BOT in the middle of the website flow switches to the bot flow', decide(w, text('bot'), T0 + 5000).why, 'intake: business?');
 }
 {
@@ -206,7 +206,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   let p = apply(fresh(), { mode: 'bot', intake_step: 'plans', intake_at: T0, intake_business: 'Salon' });
   d = decide(p, { kind: 'button', text: 'Choose', buttonId: 'choose_assistant' }, T0 + 1000);
   p = apply(p, d.patch);
-  eq('Assistant: $100 setup, the $20/month waits until it is live', [d.replies[1].type === 'buttons' && d.replies[1].body.includes('*$100*') && d.replies[1].body.includes('$20/month only starts once it is live'), p.pay_plan, p.pay_amount], [true, 'assistant', 100]);
+  eq('Assistant: $100 setup, the $20/month waits until it is live', [d.replies[0].type === 'buttons' && d.replies[0].body.includes('*$100*') && d.replies[0].body.includes('$20/month only starts once it is live'), p.pay_plan, p.pay_amount], [true, 'assistant', 100]);
   d = decide(p, text('hello what is this?'), T0 + 2000);
   eq('a question while asked for the number goes to the team', [d.patch.mode, d.charge], ['human', undefined]);
   d = decide(p, text('hmm'), T0 + 2000);
@@ -227,7 +227,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   d = decide(p, { kind: 'sticker', text: '' }, T0 + 60_000);
   eq('waiting: a sticker gets nothing', d.replies.length, 0);
   const paid = paidDecision(apply(p, { pay_ref: 'REF1' }), T0 + 90_000);
-  eq('paid: thanks, back to the team for 48h, step cleared', [paid.replies[0].type === 'text' && paid.replies[0].body.startsWith('✅ Payment received: *$100*'), paid.patch.mode, paid.patch.intake_step, paid.patch.human_until, paid.patch.paid_at], [true, 'human', null, T0 + 90_000 + 48 * HOUR, T0 + 90_000]);
+  eq('paid: thanks, back to the team for 48h, step cleared', [paid.replies[0].type === 'text' && paid.replies[0].body.startsWith('✅ Payment received: *$100*') && paid.replies[1].type === 'text' && paid.replies[1].body.includes('What we need from you') && paid.replies[1].body.includes('A new SIM card'), paid.patch.mode, paid.patch.intake_step, paid.patch.human_until, paid.patch.paid_at], [true, 'human', null, T0 + 90_000 + 48 * HOUR, T0 + 90_000]);
   const a = paidAlert(apply(p, { pay_ref: 'REF1' }), 'https://hovina.co.zw/Ctrl/inbox?c=263771234567');
   eq('owner is told: who, how much, which plan, ref, link', [a.includes('PAID'), a.includes('$100'), a.includes('WhatsApp Assistant'), a.includes('0771234567'), a.includes('REF1'), a.includes('/Ctrl/inbox?c=')], [true, true, true, true, true, true]);
   eq('a declined payment asks for the number again with Talk to a person', payFailedReplies(p, 'failed').map((r) => r.type === 'buttons' && [r.body.includes('didn\'t go through'), r.buttons[0].id]), [[true, 'human']]);
@@ -239,7 +239,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   d = decide(apply(e, { intake_step: 'web_plans' }), { kind: 'button', text: 'Choose', buttonId: 'choose_web_app' }, T0 + 1000);
   eq('Web Application is not charged either', [d.patch.mode, d.patch.pay_amount], ['human', undefined]);
   d = decide(apply(e, { intake_step: 'web_plans' }), { kind: 'button', text: 'Choose', buttonId: 'choose_web_landing' }, T0 + 1000);
-  eq('Landing Page: $60, no monthly mention', [d.patch.pay_amount, d.replies[1].type === 'buttons' && d.replies[1].body.includes('*$60*') && !d.replies[1].body.includes('/month')], [60, true]);
+  eq('Landing Page: $60, no monthly mention', [d.patch.pay_amount, d.replies[0].type === 'buttons' && d.replies[0].body.includes('*$60*') && !d.replies[0].body.includes('/month')], [60, true]);
 }
 
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');

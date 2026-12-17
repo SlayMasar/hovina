@@ -240,6 +240,10 @@ const EXAMPLES: Partial<Record<PlanId, { file: string; caption: string }>> = {
   ai: { file: 'ai-bot-demo.mp4', caption: 'An AI Bot in action: it understands Shona and voice notes, answers from your price list, builds a quote and follows up by itself.' },
 };
 
+const PAY_BTN = (id: string): Btn => ({ id: `choose_${id}`, title: '💳 Pay & start' });
+/** "Pay & start" (EcoCash right here) and "Talk to a person" for people who need a human before paying. "Let's talk" plans have no price to pay, so they only get the person. */
+const payOrTalk = (p: AnyPlan): Btn[] => (setupFee(p) == null ? [{ id: 'human', title: "🙋 Let's talk" }] : [PAY_BTN(p.id), TALK]);
+
 function plansCarousel(web = false): Reply {
   return {
     type: 'carousel',
@@ -247,7 +251,7 @@ function plansCarousel(web = false): Reply {
     cards: (web ? WEB_PLANS : PLANS).map((p) => ({
       image: `${SITE}/bot-plans/card-${p.id}.jpg`,
       body: `*${p.name}*\n${p.price}\n\n${p.points.map((x) => '• ' + x).join('\n')}`,
-      buttons: [{ id: `choose_${p.id}`, title: '✅ Choose' }, { id: `plan_${p.id}`, title: '📄 Details' }],
+      buttons: payOrTalk(p),
     })),
   };
 }
@@ -257,12 +261,11 @@ function planCard(p: AnyPlan): Reply {
     return {
       type: 'card', image: `${SITE}/bot-plans/card-${p.id}.jpg`,
       body: `*${p.name}*\n${p.price}\n\n${(p.all ?? p.points).map((x) => '• ' + x).join('\n')}\n\nEvery website includes free hosting (no monthly fees), an info@ email that comes to your WhatsApp, and a month of free support.`,
-      buttons: [{ id: `choose_${p.id}`, title: '✅ Choose this one' }, { id: 'plans_list_web', title: '📋 Other packages' }],
+      buttons: [...payOrTalk(p), { id: 'plans_list_web', title: '📋 Other packages' }].slice(0, 3),
     };
   }
-  const buttons = [{ id: `choose_${p.id}`, title: '✅ Choose this plan' }];
-  if (EXAMPLES[p.id as PlanId]) buttons.push({ id: `example_${p.id}`, title: '🎬 See an example' });
-  buttons.push({ id: 'plans_list', title: '📋 Other plans' });
+  const buttons = payOrTalk(p);
+  buttons.push(EXAMPLES[p.id as PlanId] ? { id: `example_${p.id}`, title: '🎬 See an example' } : { id: 'plans_list', title: '📋 Other plans' });
   return { type: 'card', image: `${SITE}/bot-plans/plan-${p.id}.jpg`, body: `*${p.name}*\n${p.price}\n\n${p.body}`, buttons };
 }
 
@@ -368,18 +371,18 @@ const HOW_WEB =
   '• Company documents, only if you want EcoCash or card payments on the site\n\n' +
   'We do the build ✅';
 
-function askNumber(p: AnyPlan, fee: number, again = false): Reply[] {
+function askNumber(p: AnyPlan, fee: number, again = false, intro = ''): Reply[] {
   const month = monthlyOf(p);
   const head = again
     ? "That doesn't look like an EcoCash number. EcoCash numbers start with 077 or 078 🙂\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567*."
     : `To get started, the setup fee for the *${p.name}* is *${usd(fee)}*${month ? ` (the ${usd(month)}/month only starts once it is live)` : ''}. We'll send an EcoCash payment request to your phone.\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567* 👇`;
-  return [{ type: 'buttons', body: head, buttons: [TALK] }];
+  return [{ type: 'buttons', body: intro + head, buttons: [TALK] }];
 }
 
 function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
   const patch = { intake_chosen: p.id, intake_step: 'pay_number', intake_at: now, pay_plan: p.id, pay_amount: fee, pay_phone: null, pay_ref: null, pay_poll: null, pay_at: null };
   return {
-    replies: [{ type: 'text', body: `Great choice! 🙌 You picked the *${p.name}*.\n\n${isWeb(p.id) ? HOW_WEB : HOW_BOT}` }, ...askNumber(p, fee)],
+    replies: askNumber(p, fee, false, `Great choice! 🙌 You picked the *${p.name}*.\n\n`),
     patch,
     alert: 'plan chosen',
     summary: intakeSummary({ ...c, ...patch }),
@@ -416,7 +419,10 @@ export function paidDecision(c: Contact, now: number): Decision {
   const p = planOf(c.pay_plan);
   const web = isWeb(c.pay_plan);
   return {
-    replies: [{ type: 'text', body: `✅ Payment received: *${usd(c.pay_amount ?? 0)}* for the *${p?.name ?? 'plan'}*. Thank you! 🎉\n\nSend us what we need ${web ? '(logo, photos and what to put on the site)' : '(company documents, and the SIM details when you have it)'} right here in this chat, and someone from Hovina will start your ${web ? 'website' : 'bot'} setup and reply shortly 🙌` }],
+    replies: [
+      { type: 'text', body: `✅ Payment received: *${usd(c.pay_amount ?? 0)}* for the *${p?.name ?? 'plan'}*. Thank you! 🎉` },
+      { type: 'text', body: `${web ? HOW_WEB : HOW_BOT}\n\nSend what we need right here in this chat, and someone from Hovina will start your ${web ? 'website' : 'bot'} and reply shortly 🙌` },
+    ],
     patch: { intake_step: null, mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now, paid_at: now, lead: 1 },
     why: 'paid',
   };
@@ -525,7 +531,7 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
       return {
         replies: [
           { type: 'video', link: `${SITE}/bot-plans/${EXAMPLES[ex.id as PlanId]!.file}`, caption: EXAMPLES[ex.id as PlanId]!.caption },
-          { type: 'buttons', body: 'Want one like this for your business?', buttons: [{ id: `choose_${ex.id}`, title: '✅ Choose this plan' }, { id: 'plans_list', title: '📋 Other plans' }] },
+          { type: 'buttons', body: 'Want one like this for your business?', buttons: [...payOrTalk(ex), { id: 'plans_list', title: '📋 Other plans' }] },
         ],
         patch: { intake_at: now }, why: 'plans: example',
       };
