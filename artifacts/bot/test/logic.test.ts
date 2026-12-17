@@ -182,7 +182,10 @@ eq('parseAi rejects an unknown intent', parseAi('{"intent":"sell","reply":"x"}')
 eq('parseAi rejects junk', parseAi('hello'), null);
 eq('a real price is allowed', safeAiReply('The E-commerce Website is $350 once-off.'), true);
 eq('…also at the end of a sentence, or as $120.00', safeAiReply('It is $350. The business one is $120.00'), true);
-eq('an invented price is blocked', safeAiReply('We can do it for $20!'), false);
+eq('an invented price is blocked', safeAiReply('We can do it for $25!'), false);
+eq('the bot plan prices are allowed too', [safeAiReply('Sales Bot is $200 setup + $30/month.'), safeAiReply('AI Bot: $400 then $50/month'), safeAiReply('Assistant is $100 setup and $20 a month')], [true, true, true]);
+eq('invented timelines and money promises are blocked', [safeAiReply('We will have it ready in 3 days!'), safeAiReply('It takes 2 weeks.'), safeAiReply('We offer a full refund.'), safeAiReply('I can give you a discount')], [false, false, false, false]);
+eq('"a month of free support" and "per month" are fine', [safeAiReply('Includes a month of free support.'), safeAiReply('$30 per month after setup')], [true, true]);
 eq('a link to another site is blocked', safeAiReply('See www.example.com'), false);
 eq('our own site is fine', safeAiReply('See hovina.co.zw for our work'), true);
 let fb = decide(fresh(), text('Ndeipi shamwari, makadii?'), T0);
@@ -252,6 +255,22 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const seen = apply(q, { intake_plan: 'sales', intake_chosen: null });
   d = decide(seen, { kind: 'button', text: 'Talk to a consultant', buttonId: 'human_ai' }, T0 + 1000);
   eq('…when the full lead alert already went out, this one is only who and what is new', [d.alert, d.summary?.includes('Asked for a consultant: Tanya Moyo (+263771234567)'), d.summary?.includes('About: AI Bot'), d.summary?.includes('Salon'), d.summary?.includes('Take orders')], ['new lead', true, true, false, false]);
+}
+{
+  const mid = apply(fresh(), { mode: 'bot', intake_step: 'plans', intake_at: T0, intake_plan: 'sales' });
+  const ask = decide(mid, text('what is the monthly fee after setup?'), T0 + 1000);
+  eq('a question at the plans: the AI may answer first (fallback is the hand-over)', [ask.askAi, ask.patch.mode], [true, 'human']);
+  const ans = aiDecision(mid, { intent: 'info', reply: 'Sales Bot is $200 setup then $30/month once it is live.' }, T0 + 2000, ask);
+  eq('…the answer keeps their place (still in the plans, no hand-over, no alert)', [ans.replies[0].type === 'text' && ans.replies[0].body.includes('$30/month') && ans.replies[0].body.includes('Pay with EcoCash'), ans.patch.mode, ans.patch.intake_step, ans.alert], [true, undefined, undefined, undefined]);
+  eq('…but if the AI says a person is needed, it is the hand-over', aiDecision(mid, { intent: 'human', reply: 'Someone from the Hovina team will reply right here shortly.' }, T0 + 2000, ask).patch.mode, 'human');
+  eq('…and with the AI off or over its cap, the hand-over', aiDecision(mid, null, T0 + 2000, ask), ask);
+  const pn = apply(fresh(), { mode: 'bot', intake_step: 'pay_number', intake_at: T0, pay_plan: 'sales', pay_amount: 200 });
+  const q = decide(pn, text('do I need a new SIM or my own number?'), T0 + 1000);
+  const a2 = aiDecision(pn, { intent: 'bot', reply: 'The bot gets its own new SIM and number.' }, T0 + 2000, q);
+  eq('a question while asked for the EcoCash number: answered, reminded to send the number', [q.askAi, a2.replies[0].type === 'text' && a2.replies[0].body.includes('Send your EcoCash number'), a2.patch.mode, a2.patch.intake_step], [true, true, undefined, undefined]);
+  const bi = aiDecision(fresh(), { intent: 'bot', reply: 'Sales Bot is $200 setup + $30/month.' }, T0, decide(fresh(), text('hmm'), T0));
+  eq('a bot question outside the flow: answer + See plans & prices / Talk to a consultant, no hand-over', [bi.replies[0].type === 'buttons' && bi.replies[0].buttons.map((b) => b.id), bi.patch.mode, bi.patch.lead], [['start_bot', 'human'], undefined, 1]);
+  eq('an info answer is just the answer', [aiDecision(fresh(), { intent: 'info', reply: 'We work Monday to Saturday, 8am to 6pm.' }, T0, decide(fresh(), text('hmm'), T0)).why, parseAi('{"intent":"info","reply":"ok"}')?.intent], ['ai: info', 'info']);
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');

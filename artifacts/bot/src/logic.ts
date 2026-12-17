@@ -412,7 +412,7 @@ function payStep(c: Contact, m: Incoming, now: number): Decision | null {
   }
   if (c.intake_step === 'pay_wait') return { replies: [], patch: { intake_at: now }, checkPay: true, why: 'pay: check' };
   const words = (m.text ?? '').trim().split(/\s+/).length;
-  if ((m.text ?? '').includes('?') || words >= 3) return finishIntake(c, now);     // a question, not a number
+  if ((m.text ?? '').includes('?') || words >= 3) return { ...finishIntake(c, now), askAi: true };     // a question, not a number: the AI may answer and keep their place
   return { replies: askNumber(p, fee, true), patch: { intake_at: now }, why: 'pay: not a number' };
 }
 
@@ -564,7 +564,7 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
       if (fee != null) return startPay(c, now, chosen, fee);     // pay the setup fee by EcoCash, right here
       return finishIntake(c, now, { intake_chosen: chosen.id }, `Great choice! 🙌 You picked the *${chosen.name}*. This one is priced on what you need, so someone from Hovina will reply right here shortly to get ${isWeb(chosen.id) ? 'your website' : 'your build'} started.`, 'plan chosen');
     }
-    return finishIntake(c, now);      // a question or anything else: the team takes it from here
+    return { ...finishIntake(c, now), askAi: m.kind === 'text' };      // a question or anything else: the AI may answer and keep their place, else the team takes it from here
   }
   return null;
 }
@@ -642,7 +642,14 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
 
 // ---------- AI (Cloudflare Workers AI) ----------
 
-export type AiIntent = 'smalltalk' | 'website' | 'bot' | 'app' | 'video' | 'human';
+export type AiIntent = 'smalltalk' | 'info' | 'website' | 'bot' | 'app' | 'video' | 'human';
+
+/** The plans and packages as plain facts for the AI, built from the same data the bot sells from (so they never drift apart). */
+export function offerFacts(): string {
+  const bots = PLANS.map((p) => `  • ${p.name}: ${p.price}. ${p.body}`).join('\n');
+  const webs = WEB_PLANS.map((p) => `  • ${p.name}: ${p.price}. Includes: ${(p.all ?? p.points).join(', ')}.`).join('\n');
+  return `WHATSAPP BOT PLANS (setup fee paid once, then a monthly fee that only starts when the bot is live):\n${bots}\n\nWEBSITE PACKAGES (once-off, no monthly hosting fees):\n${webs}`;
+}
 export interface AiAnswer { intent: AiIntent; reply: string }
 
 const NEXT_BUTTONS: Record<string, Btn[]> = {
@@ -660,26 +667,47 @@ export function parseAi(raw: string): AiAnswer | null {
     const j = JSON.parse(m[0]) as { intent?: string; reply?: string };
     const intent = String(j.intent ?? '').toLowerCase() as AiIntent;
     const reply = String(j.reply ?? '').trim();
-    if (!['smalltalk', 'website', 'bot', 'app', 'video', 'human'].includes(intent) || !reply) return null;
+    if (!['smalltalk', 'info', 'website', 'bot', 'app', 'video', 'human'].includes(intent) || !reply) return null;
     return { intent, reply };
   } catch { return null; }
 }
 
 /** A reply the AI may send: short, no prices or links we don't have. */
+const ALLOWED_PRICES = new Set([...PLANS, ...WEB_PLANS].flatMap((p) => [...p.price.matchAll(/\$(\d+(?:\.\d+)?)/g)].map((m) => String(Number(m[1])))));
 export function safeAiReply(reply: string): boolean {
   if (reply.length > 700) return false;
   const prices = reply.match(/(?:\$|usd\s?|us\$)\s?(\d[\d,.]*)/gi) ?? [];
-  if (prices.some((p) => !['60', '120', '350'].includes(p.replace(/[^\d.]/g, '').replace(/\.+$/, '').replace(/\.0+$/, '')))) return false;
+  if (prices.some((p) => !ALLOWED_PRICES.has(String(Number(p.replace(/[^\d.]/g, '').replace(/\.+$/, '')))))) return false;
   const links = reply.match(/(https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|co\.zw|net|org|io|app)\b\S*/gi) ?? [];
   if (links.some((l) => !/hovina\.co\.zw/i.test(l))) return false;
+  if (/\b\d+\s*(-|to)?\s*\d*\s*(business\s)?(days?|weeks?|months?)\b/i.test(reply) && !/\/\s*month|per month|a month|month of free support/i.test(reply)) return false;   // no invented timelines
+  if (/\b(discount|refund|guarantee[ds]?|money[- ]back|% off)\b/i.test(reply)) return false;                                                                   // no promises about money
   return true;
 }
 
 /** Turn the AI's answer into what we send. `fallback` is what the rules would have done. */
+const IN_FLOW = ['plans', 'web_plans', 'pay_number'];
 export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallback: Decision): Decision {
   if (!ai || !safeAiReply(ai.reply)) return fallback;
-  if (ai.intent === 'bot') return startIntake(c, now, c.source ?? 'chat: bot');
+  // A question in the middle of the plans or the payment: answer it and keep their place (a person only if the AI says so).
+  const mid = c.intake_step && IN_FLOW.includes(c.intake_step) && ai.intent !== 'human';
+  if (mid) {
+    const nudge = c.intake_step === 'pay_number' ? "\n\nSend your EcoCash number when you're ready, or type *talk to someone*." : "\n\nWhen you're ready, tap *Pay with EcoCash* on a plan above, or *Talk to a consultant*.";
+    return { replies: [{ type: 'text', body: ai.reply + nudge }], patch: { intake_at: now }, why: 'ai: question mid-flow' };
+  }
   const waiting = inHumanMode(c, now);
+  if (ai.intent === 'info') {
+    return { replies: [{ type: 'text', body: ai.reply }], patch: { welcomed_at: now }, alert: waiting ? 'waiting' : undefined, why: 'ai: info' };
+  }
+  if (ai.intent === 'bot') {
+    // Answer the question, then offer the plans (nobody is pushed into the questions or handed over just for asking).
+    return {
+      replies: [{ type: 'buttons', body: ai.reply, buttons: [{ id: 'start_bot', title: 'See plans & prices' }, TALK] }],
+      patch: { lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', welcomed_at: now },
+      alert: waiting ? 'waiting' : undefined,
+      why: 'ai: bot',
+    };
+  }
   if (ai.intent === 'smalltalk') {
     return { replies: [{ type: 'text', body: ai.reply }], patch: { welcomed_at: now }, alert: waiting ? 'waiting' : undefined, why: 'ai: small talk' };
   }
