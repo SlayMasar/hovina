@@ -50,6 +50,7 @@ export interface Incoming {
   buttonId?: string;          // id of a tapped reply button
   referral?: { headline?: string; body?: string; source_url?: string; source_type?: string } | null; // set when they came from a Click-to-WhatsApp ad
   flow?: { jobs?: string[]; other?: string } | null;  // answers from the "what should the bot do" form (tick boxes)
+  order?: { ids: string[]; note?: string } | null;    // a basket sent from the WhatsApp shop (product ids; the same item twice counts once)
 }
 
 export type Reply =
@@ -214,8 +215,24 @@ export const WEB_NEEDS: { id: string; title: string; description: string; plan: 
   { id: 'need_unsure', title: 'Not sure yet', description: "We'll suggest the best fit", plan: 'web_business' },
 ];
 type AnyPlan = { id: string; name: string; price: string; points: string[]; body?: string; all?: string[] };
-const planOf = (id?: string | null): AnyPlan | undefined => [...PLANS, ...WEB_PLANS].find((p) => p.id === id);
-const isWeb = (id?: string | null) => !!id && id.startsWith('web_');
+const ALL_PLANS: AnyPlan[] = [...PLANS, ...WEB_PLANS];
+const idsOf = (id?: string | null) => String(id ?? '').split('+').filter(Boolean);
+/** A plan, or a basket of several ("sales+web_landing": bots first, then websites): its price is the setup fees added up, plus the monthly fees of the bots. */
+function planOf(id?: string | null): AnyPlan | undefined {
+  const parts = idsOf(id);
+  if (parts.length <= 1) return ALL_PLANS.find((p) => p.id === id);
+  const ps = parts.map((x) => ALL_PLANS.find((p) => p.id === x));
+  if (ps.some((p) => !p || setupFee(p) == null)) return undefined;
+  const list = ps as AnyPlan[];
+  const setup = list.reduce((n, p) => n + (setupFee(p) ?? 0), 0);
+  const month = list.reduce((n, p) => n + (monthlyOf(p) ?? 0), 0);
+  const hasBot = list.some((p) => !isWeb(p.id));
+  return { id: parts.join('+'), name: list.map((p) => p.name).join(' + '), price: `$${setup} ${hasBot ? 'setup' : 'once-off'}${month ? ` + $${month}/month` : ''}`, points: list.flatMap((p) => p.points).slice(0, 3) };
+}
+const isWeb = (id?: string | null) => idsOf(id).length > 0 && idsOf(id).every((x) => x.startsWith('web_'));
+const hasWeb = (id?: string | null) => idsOf(id).some((x) => x.startsWith('web_'));
+const hasBot = (id?: string | null) => idsOf(id).some((x) => !x.startsWith('web_'));
+export const planNameOf = (id?: string | null) => planOf(id)?.name ?? String(id ?? '');
 
 /** Ticks from the earlier forms (before the 4-box form), and the plan each points to. */
 const OLD_TICKS: Record<string, PlanId> = {
@@ -364,19 +381,20 @@ export const localNumber = (p: string) => '0' + p.replace(/^263/, '');
 
 /** What a client must send us, by plan. The Assistant needs no EcoCash papers (customers do not pay inside the chat); Sales Bot and above do; the AI Bot also needs documents to learn from. */
 export function botNeeds(planId?: string | null): string[] {
+  const ids = idsOf(planId);
   const base = [
     'Your company registration certificate (to register your business with Meta)',
     "A new SIM card for the bot's own WhatsApp number (or any of your phone numbers that's not already on WhatsApp)",
     'Your products list with prices and photos (the catalogue on your current WhatsApp is a good start)',
     'Your opening hours, location and the questions customers ask most, and other info you think we should train the assistant to be able to answer',
   ];
-  if (planId === 'sales' || planId === 'ai') base.splice(1, 0, 'Your company details for EcoCash, so customers can pay you inside the chat');
-  if (planId === 'ai') base.push('Your documents (price lists, policies, FAQs) for the AI to learn from');
+  if (ids.includes('sales') || ids.includes('ai')) base.splice(1, 0, 'Your company details for EcoCash, so customers can pay you inside the chat');
+  if (ids.includes('ai')) base.push('Your documents (price lists, policies, FAQs) for the AI to learn from');
   return base;
 }
 const howBot = (planId?: string | null) =>
   "Here's how it works 👇\n\n" +
-  `We set up a WhatsApp bot on its own number, linked to your products and company info. Customers can ${planId === 'sales' || planId === 'ai' ? 'browse, enquire, place orders and pay' : 'browse and enquire'}, and you get the notifications on your phone and on your web dashboard.\n\n` +
+  `We set up a WhatsApp bot on its own number, linked to your products and company info. Customers can ${idsOf(planId).some((x) => x === 'sales' || x === 'ai') ? 'browse, enquire, place orders and pay' : 'browse and enquire'}, and you get the notifications on your phone and on your web dashboard.\n\n` +
   '*What we need from you:*\n' + botNeeds(planId).map((n) => `• ${n}`).join('\n') + '\n\n' +
   'We do the whole setup, and start as soon as we have these ✅';
 const HOW_WEB =
@@ -456,10 +474,12 @@ export function monthlyPaidDecision(c: Contact, now: number, paidUntil: string):
 export function paidDecision(c: Contact, now: number): Decision {
   const p = planOf(c.pay_plan);
   const web = isWeb(c.pay_plan);
+  const both = hasWeb(c.pay_plan) && hasBot(c.pay_plan);
+  const how = both ? `${howBot(c.pay_plan)}\n\n*And for the website:*\n${HOW_WEB.replace(/^Here's how it works 👇\n\n/, '')}` : web ? HOW_WEB : howBot(c.pay_plan);
   return {
     replies: [
       { type: 'text', body: `✅ Payment received: *${usd(c.pay_amount ?? 0)}* for the *${p?.name ?? 'plan'}*. Thank you! 🎉` },
-      { type: 'text', body: `${web ? HOW_WEB : howBot(c.pay_plan)}\n\nSend what we need right here in this chat, and someone from Hovina will start your ${web ? 'website' : 'bot'} and reply shortly 🙌` },
+      { type: 'text', body: `${how}\n\nSend what we need right here in this chat, and someone from Hovina will start your ${both ? 'bot and website' : web ? 'website' : 'bot'} and reply shortly 🙌` },
     ],
     patch: { intake_step: null, mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now, paid_at: now, lead: 1 },
     why: 'paid',
@@ -611,6 +631,41 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
   return null;
 }
 
+/** A basket sent from the WhatsApp shop: show what they picked with the total, and offer to pay now or talk to a person. The team hears about it straight away. */
+export function orderDecision(c: Contact, m: Incoming, now: number): Decision {
+  const ids = [...new Set(m.order?.ids ?? [])];
+  const known = ids.map((id) => ALL_PLANS.find((p) => p.id === id)).filter((p): p is AnyPlan => !!p);
+  const note = (m.order?.note ?? '').trim().slice(0, 300);
+  const noteLine = note ? `\n✍️ ${note}` : '';
+  const listing = known.map((p) => `• ${p.name}: ${p.price}`).join('\n');
+  const payable = known.length > 0 && known.length === ids.length && known.every((p) => setupFee(p) != null);
+  const base = { lead: 1, source: c.source ?? 'chat: shop basket' };
+  if (!payable) {
+    const names = known.length ? listing : 'Nothing we recognise';
+    return {
+      replies: [{ type: 'text', body: `Thanks! 🛒 We got your basket:\n\n${names}${noteLine}\n\nSomeone from Hovina will reply right here shortly to sort it out 🙌` }],
+      patch: { ...base, interest: known.some((p) => isWeb(p.id)) && !known.some((p) => !isWeb(p.id)) ? 'website' : 'bot', mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1, welcomed_at: now, intake_step: null },
+      alert: 'new lead',
+      summary: `🛒 Basket: ${c.name ?? 'Someone'} (+${c.phone})\n${names}${noteLine}`,
+      why: 'order: for a person',
+    };
+  }
+  // bots first, then websites: the same order every time
+  const sorted = [...known].sort((a, b) => Number(isWeb(a.id)) - Number(isWeb(b.id)));
+  const id = sorted.map((p) => p.id).join('+');
+  const plan = planOf(id)!;
+  const fee = setupFee(plan)!;
+  const month = monthlyOf(plan);
+  const body = `🛒 *Your basket*\n\n${sorted.map((p) => `• ${p.name}: ${p.price}`).join('\n')}${noteLine}\n\n*Pay now: ${usd(fee)}*${month ? `\nThen ${usd(month)}/month, only once your bot is live.` : ''}\n\nPay by EcoCash right here, or talk to a consultant first 👇`;
+  return {
+    replies: [{ type: 'buttons', body, buttons: [PAY_BTN(id), talkOn(plan)] }],
+    patch: { ...base, interest: sorted.some((p) => !isWeb(p.id)) ? 'bot' : 'website', intake_step: 'plans', intake_at: now, intake_chosen: id, intake_plan: id },
+    alert: 'new lead',
+    summary: `🛒 Basket: ${c.name ?? 'Someone'} (+${c.phone})\n${sorted.map((p) => `• ${p.name} (${p.price})`).join('\n')}${noteLine}\n💰 ${usd(fee)} setup${month ? ` + ${usd(month)}/month` : ''}\n(not paid yet; you'll get a PAID message if they pay)`,
+    why: 'order: asking to pay',
+  };
+}
+
 export function decide(c: Contact, m: Incoming, now: number): Decision {
   const t = norm(m.text || '');
   // 0. A universal code ("BOT", ...) always starts its flow, even mid-questions or while the team is on the chat.
@@ -618,6 +673,9 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   if (code) return code.start(c, now);
 
   const teamOnIt = inHumanMode(c, now) && c.last_human_at >= c.handover_at && c.last_human_at > 0;
+
+  // A basket from the shop: handled before anything else (the team may be mid-chat; they see it and the customer gets the total).
+  if (m.kind === 'order' && m.order) return orderDecision(c, m, now);
 
   // 1. Someone from the team has replied in this chat: the bot says nothing at all.
   if (teamOnIt) return { replies: [], patch: {}, alert: 'waiting', why: 'quiet: team handling' };

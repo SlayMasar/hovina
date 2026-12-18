@@ -48,11 +48,16 @@ export function parseTeamCommand(text: string): TeamCommand | null {
 
 /** The monthly fee of a plan from the plan data ("$200 setup + $30/month" -> 30); null when it has none. */
 export function planMonthly(planId?: string | null): number | null {
-  const p = [...PLANS, ...WEB_PLANS].find((x) => x.id === planId);
-  const m = p ? /\+\s*\$(\d+(?:\.\d+)?)\s*\/\s*month/.exec(p.price) : null;
-  return m ? Number(m[1]) : null;
+  let total = 0;
+  for (const id of String(planId ?? '').split('+')) {
+    const p = [...PLANS, ...WEB_PLANS].find((x) => x.id === id);
+    const m = p ? /\+\s*\$(\d+(?:\.\d+)?)\s*\/\s*month/.exec(p.price) : null;
+    if (m) total += Number(m[1]);
+  }
+  return total > 0 ? total : null;
 }
-export const planName = (planId: string) => [...PLANS, ...WEB_PLANS].find((x) => x.id === planId)?.name ?? (planId === 'custom' ? 'monthly plan' : planId);
+/** A plan's name; a basket ("sales+web_landing") reads "Sales Bot + Landing Page". */
+export const planName = (planId: string) => planId === 'custom' ? 'monthly plan' : planId.split('+').map((id) => [...PLANS, ...WEB_PLANS].find((x) => x.id === id)?.name ?? id).join(' + ');
 
 /** One calendar month later (31 Jan -> 28/29 Feb), in Harare time. */
 export function addMonth(ts: number): number {

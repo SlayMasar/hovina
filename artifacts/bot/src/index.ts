@@ -1,7 +1,7 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
-import { BOT_JOBS, NUDGE_AFTER, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
+import { BOT_JOBS, NUDGE_AFTER, planNameOf, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { catalogCsv } from './catalog.ts';
 import { HELP, SOON, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
@@ -51,6 +51,7 @@ interface WaMessage {
   image?: { id: string; caption?: string }; document?: { id: string; caption?: string; filename?: string };
   audio?: { id: string }; video?: { id: string; caption?: string }; sticker?: { id: string };
   location?: { latitude: number; longitude: number; name?: string; address?: string };
+  order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id: string; quantity?: number }[] };
   referral?: { headline?: string; body?: string; source_url?: string; source_type?: string };
 }
 
@@ -81,8 +82,13 @@ async function webhook(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   return new Response('ok');
 }
 
-function describe(m: WaMessage): { kind: string; text: string; buttonId?: string; media?: string; flow?: { jobs?: string[]; other?: string } } {
+function describe(m: WaMessage): { kind: string; text: string; buttonId?: string; media?: string; flow?: { jobs?: string[]; other?: string }; order?: { ids: string[]; note?: string } } {
   switch (m.type) {
+    case 'order': {
+      const ids = (m.order?.product_items ?? []).map((i) => String(i.product_retailer_id));
+      const names = ids.map((id) => planNameOf(id));
+      return { kind: 'order', text: `🛒 Basket: ${names.join(', ') || 'empty'}${m.order?.text ? `\n${m.order.text}` : ''}`, order: { ids, note: m.order?.text } };
+    }
     case 'text': return { kind: 'text', text: m.text?.body ?? '' };
     case 'button': return { kind: 'button', text: m.button?.text ?? '', buttonId: m.button?.payload };
     case 'interactive': {
@@ -138,7 +144,7 @@ export function cleanName(raw?: string | null): string | null {
   return /[\p{L}\p{N}]/u.test(n) ? n.slice(0, 60) : null;
 }
 
-const KIND_LABEL: Record<string, string> = { image: '📷 Photo', video: '🎥 Video', 'voice note': '🎤 Voice note', audio: '🎵 Audio', document: '📄', sticker: 'Sticker', location: '📍 Location' };
+const KIND_LABEL: Record<string, string> = { image: '📷 Photo', video: '🎥 Video', 'voice note': '🎤 Voice note', audio: '🎵 Audio', document: '📄', sticker: 'Sticker', order: '🛒', location: '📍 Location' };
 const preview = (kind: string, body: string) => (kind === 'text' || kind === 'button' || kind === 'buttons' ? body : `${KIND_LABEL[kind] ?? `[${kind}]`}${body ? ' ' + body.split('\n')[0] : ''}`).slice(0, 160);
 
 async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): Promise<void> {
@@ -188,7 +194,7 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
       return;
     }
   }
-  const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null, flow: d.flow ?? null };
+  const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null, flow: d.flow ?? null, order: d.order ?? null };
   let decision = decide(c, incoming, t);
   // Nothing specific in the rules: let the AI understand it (small talk, Shona, other wording), within the caps.
   if (decision.askAi) decision = aiDecision(c, await askAi(env, phone, d.text, c.name), t, decision);
@@ -213,7 +219,7 @@ const PAY_EXPIRES = 15 * 60_000;     // a request nobody approved in 15 minutes 
 
 /** Send the EcoCash request. Mejesi (service binding) talks to Pesepay, so no Pesepay keys are kept here. */
 async function startCharge(env: Env, phone: string, c: Contact, charge: { phone: string; planId: string; amount: number }): Promise<void> {
-  const planName = [...PLANS, ...WEB_PLANS].find((p) => p.id === charge.planId)?.name ?? charge.planId;
+  const planName = planNameOf(charge.planId);
   const t = now();
   const fail = async (why: string) => {
     console.error('EcoCash request not sent', why);
