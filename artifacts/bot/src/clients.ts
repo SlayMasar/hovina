@@ -16,7 +16,7 @@ const local = (p: string) => (p.startsWith('263') ? '0' + p.slice(3) : '+' + p);
 export const METHODS: Record<string, string> = { pesepay: 'EcoCash (in the chat)', ecocash: 'EcoCash (sent directly)', cash: 'Cash', bank: 'Bank transfer', other: 'Other' };
 export const KINDS: Record<string, string> = { setup: 'Setup / once-off', monthly: 'Monthly fee', other: 'Other' };
 const allPlans = [...PLANS, ...WEB_PLANS];
-const planLabel = (id?: string | null) => (id ? allPlans.find((p) => p.id === id)?.name ?? planName(id) : '');
+const planLabel = (id?: string | null) => (id ? planName(id) : '');
 
 /** The one status chip a client gets in lists. */
 export function clientStatus(c: ClientRow, now: number): { key: string; label: string; cls: string } {

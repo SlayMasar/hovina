@@ -5,7 +5,7 @@ import { catalogCsv, catalogRows } from '../src/catalog.ts';
 import { clientStatus, paymentsCsv } from '../src/clients.ts';
 import { startMonthlyPay, monthlyPaidDecision } from '../src/logic.ts';
 import { addMonth, parseTeamCommand, planMonthly, reminderDue, reminderText, subsList, zwNumber, SOON } from '../src/subs.ts';
-import { botNeeds, nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
+import { orderDecision, planNameOf, botNeeds, nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -346,6 +346,28 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('client status', [clientStatus({ ...base, blocked: 1 } as never, T0).key, clientStatus({ ...base, sub_until: T0 - 1 } as never, T0).key, clientStatus({ ...base, sub_until: T0 + HOUR } as never, T0).key, clientStatus({ ...base, sub_until: T0 + 20 * 24 * HOUR } as never, T0).key, clientStatus({ ...base, paid_at: T0 } as never, T0).key, clientStatus({ ...base, lead: 1 } as never, T0).key], ['blocked', 'overdue', 'due', 'live', 'paid', 'lead']);
   const csv = paymentsCsv([{ id: 1, phone: '263771234567', plan: 'sales', amount: 200, ecocash: null, reference: 'R1', status: 'paid', created_at: T0, settled_at: T0, kind: 'setup', method: 'cash', note: 'paid, in person', recorded_by: 'Sunny', name: 'Tanya' }]);
   eq('payments CSV: header, quoted note, plan name, method label', [csv.split('\n')[0], csv.includes('"paid, in person"'), csv.includes('Sales Bot'), csv.includes('Cash')], ['date,client,number,for,plan,amount_usd,method,status,reference,note,recorded_by', true, true, true]);
+}
+{
+  // A basket sent from the WhatsApp shop
+  const one = decide(fresh(), { kind: 'order', text: '', order: { ids: ['sales'] } }, T0);
+  eq('basket of one bot: total, pay and consultant buttons, team alerted at once', [one.why, one.replies[0].type === 'buttons' && one.replies[0].body.includes('$200') && one.replies[0].body.includes('$30/month'), one.replies[0].type === 'buttons' && one.replies[0].buttons.map((b) => b.id), one.alert, one.patch.intake_chosen], ['order: asking to pay', true, ['choose_sales', 'human_sales'], 'new lead', 'sales']);
+  const mix = decide(fresh(), { kind: 'order', text: '', order: { ids: ['web_landing', 'assistant', 'assistant'], note: 'for my salon' } }, T0);
+  eq('mixed basket: bots first, each item once, setup fees added ($100 + $60), monthly of the bot', [mix.patch.intake_chosen, mix.replies[0].type === 'buttons' && mix.replies[0].body.includes('*Pay now: $160*'), mix.replies[0].type === 'buttons' && mix.replies[0].body.includes('$20/month'), mix.summary?.includes('for my salon')], ['assistant+web_landing', true, true, true]);
+  eq('a basket has a plan name and a price of its own', [planNameOf('assistant+web_landing'), setupFee({ price: '$160 setup + $20/month' })], ['WhatsApp Assistant + Landing Page', 160]);
+  // tap Pay with EcoCash on the basket: asks for the number and charges the total
+  const cb = apply(apply(fresh(), mix.patch), {});
+  const pay = decide(cb, { kind: 'button', text: 'Pay with EcoCash', buttonId: 'choose_assistant+web_landing' }, T0 + 1000);
+  eq('Pay with EcoCash on a basket asks for the number, for the total', [pay.why, pay.patch.pay_plan, pay.patch.pay_amount], ['plan chosen: asking for the EcoCash number', 'assistant+web_landing', 160]);
+  const num = decide(apply(cb, pay.patch), text('0771234567'), T0 + 2000);
+  eq('…and sends the EcoCash request for $160', num.charge, { phone: '263771234567', planId: 'assistant+web_landing', amount: 160 });
+  const paidMix = paidDecision(apply(fresh(), { pay_plan: 'assistant+web_landing', pay_amount: 160 }), T0).replies[1];
+  eq('paid basket with a bot and a website: both "what we need" lists', paidMix.type === 'text' && /registration certificate/.test(paidMix.body) && /business name, logo/.test(paidMix.body), true);
+  eq('monthly fees of a basket add up', [planMonthly('sales+ai'), planMonthly('web_landing')], [80, null]);
+  // a basket with something we cannot price goes to a person
+  const odd = decide(fresh(), { kind: 'order', text: '', order: { ids: ['enterprise'] } }, T0);
+  eq('a basket with a "let\'s talk" plan goes to a person', [odd.why, odd.patch.mode, odd.alert], ['order: for a person', 'human', 'new lead']);
+  eq('an empty basket goes to a person too', decide(fresh(), { kind: 'order', text: '', order: { ids: [] } }, T0).why, 'order: for a person');
+  eq('the team talking in the chat does not stop the customer getting their total', decide(apply(fresh(), { mode: 'human', handover_at: T0 - 1000, last_human_at: T0 - 500, human_until: T0 + HOUR }), { kind: 'order', text: '', order: { ids: ['ai'] } }, T0).why, 'order: asking to pay');
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
