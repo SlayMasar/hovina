@@ -16,7 +16,7 @@ export function catalogRows(): string[][] {
     const fee = setupFee(p);
     const month = /\+\s*\$(\d+(?:\.\d+)?)\s*\/\s*month/.exec(p.price)?.[1];
     const desc = fee == null ? `${p.body} ${quote}` : `${p.body} Setup fee, then $${month}/month once your bot is live. We do the whole setup.`;
-    rows.push([p.id, fee == null ? p.name : `${p.name} (setup)`, desc, 'in stock', 'new', fee == null ? '' : usd(fee), SITE, `${SITE}/bot-plans/catalog/${p.id}.jpg`, 'Hovina']);
+    rows.push([p.id, p.name, desc, 'in stock', 'new', fee == null ? '' : usd(fee), SITE, `${SITE}/bot-plans/catalog/${p.id}.jpg`, 'Hovina']);
   }
   for (const p of WEB_PLANS) {
     const fee = setupFee(p);
