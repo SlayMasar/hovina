@@ -59,7 +59,14 @@ c = apply(apply(fresh(), d.patch), teamReplied(T0 + 10 * 60_000));
 for (const t of ['hello?', 'how much for a website', 'are you there', 'Hi']) {
   eq(`after the team replied, "${t}" gets no bot reply`, decide(c, text(t), T0 + 20 * 60_000).replies.length, 0);
 }
-eq('…still quiet 23 hours after the team\'s last message', decide(c, text('how much is a website'), T0 + 10 * 60_000 + 23 * HOUR).replies.length, 0);
+eq('…still quiet 23 hours after the team\'s last message, for anything but a plain price question', ['are you there', 'Hi'].map((t) => decide(c, text(t), T0 + 10 * 60_000 + 23 * HOUR).replies.length), [0, 0]);
+{
+  // A price question after the team has gone quiet for a while is answered (a customer waited 3 hours for "how much is your subscription" once)
+  const late = decide(c, text('how much is a website'), T0 + 10 * 60_000 + 23 * HOUR);
+  eq('a plain "how much" after the team went quiet: the prices, and the team is told', [late.why, late.alert, late.replies.length], ['web prices', 'waiting', 2]);
+  eq('…but not when the team wrote 5 minutes ago', decide(c, text('how much is a website'), T0 + 15 * 60_000).replies.length, 0);
+  eq('…and not a question about timing', decide(c, text('when will the website be ready, how much is left'), T0 + 10 * 60_000 + 23 * HOUR).replies.length, 0);
+}
 eq('25 hours after it, keywords are answered again', decide(c, text('how much is a website'), T0 + 10 * 60_000 + 25 * HOUR).why, 'info: website');
 
 // The short note is not repeated within 12 hours
@@ -94,9 +101,10 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
 {
   const f = decide(apply(c, d.patch), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['answer', 'sell'], other: 'Remind clients a day before' } }, T0 + 80_000);
   eq('the form answers: a suggested plan + the plans catalogue, and the team gets the lead', [f.why, f.replies[0].type === 'text' && f.replies[0].body.includes('*Sales Bot*'), f.replies[1].type === 'carousel' && f.replies[1].cards.map((x) => [x.image.split('/').pop(), x.buttons.map((b) => b.id).join(',')]), f.alert, f.patch.mode],
-    ['intake: plans', true, [['card-assistant.jpg', 'choose_assistant,human_assistant'], ['card-sales.jpg', 'choose_sales,human_sales'], ['card-ai.jpg', 'choose_ai,human_ai'], ['card-enterprise.jpg', 'human_enterprise']], 'new lead', undefined]);
+    ['intake: plans', true, [['card-sales.jpg', 'choose_sales,human_sales'], ['card-assistant.jpg', 'choose_assistant,human_assistant'], ['card-ai.jpg', 'choose_ai,human_ai'], ['card-enterprise.jpg', 'human_enterprise']], 'new lead', undefined]);
   eq('the lead summary has everything ticked, their note and the suggestion', [f.summary?.includes('Answer customers 24/7, Sell & take payments, Remind clients a day before'), f.summary?.includes('Suggested: Sales Bot')], [true, true]);
-  eq('each carousel card lists its key points line by line', f.replies[1].type === 'carousel' && f.replies[1].cards[0].body, '*WhatsApp Assistant*\n$100 setup + $20/month\n\n• Photo catalogue\n• Smart auto-replies\n• Team inbox, up to 3 staff');
+  eq('the suggested plan is the first card (people tap what they see first), marked Recommended', f.replies[1].type === 'carousel' && f.replies[1].cards[0].body.startsWith('⭐ *Recommended for you*\n*Sales Bot*'), true);
+  eq('each carousel card lists its key points line by line', f.replies[1].type === 'carousel' && f.replies[1].cards[1].body, '*WhatsApp Assistant*\n$100 setup + $20/month\n\n• Photo catalogue\n• Smart auto-replies\n• Team inbox, up to 3 staff');
   let p = apply(apply(c, d.patch), f.patch);
   let g = decide(p, { kind: 'button', text: 'Sales Bot', buttonId: 'plan_sales' }, T0 + 85_000);
   eq('tapping a plan: its card (photo + what it includes) with Choose / See an example / Other plans', [g.replies[0].type, g.replies[0].type === 'card' && g.replies[0].image, g.replies[0].type === 'card' && g.replies[0].buttons.map((x) => x.id)],
@@ -133,7 +141,7 @@ eq('their answer is saved; then the tick-box form (several answers)', [d.why, d.
   w = apply(w, r.patch);
   r = decide(w, { kind: 'button', text: 'Sell or take bookings', buttonId: 'need_shop' }, T0 + 2000);
   eq('their need suggests a package, then the website packages carousel', [r.why, r.replies[0].type === 'text' && r.replies[0].body.includes('*E-commerce Website*'), r.replies[1].type === 'carousel' && r.replies[1].cards.map((x) => x.image.split('/').pop()), r.alert, r.summary?.startsWith('🌐 Website lead')],
-    ['web: plans', true, ['card-web_landing.jpg', 'card-web_business.jpg', 'card-web_shop.jpg', 'card-web_app.jpg'], 'new lead', true]);
+    ['web: plans', true, ['card-web_shop.jpg', 'card-web_landing.jpg', 'card-web_business.jpg', 'card-web_app.jpg'], 'new lead', true]);
   w = apply(w, r.patch);
   r = decide(w, { kind: 'button', text: '📄 Details', buttonId: 'plan_web_business' }, T0 + 3000);
   eq('Details: everything the package includes, Choose / Other packages', [r.replies[0].type === 'card' && r.replies[0].body.includes('• News you update'), r.replies[0].type === 'card' && r.replies[0].buttons.map((x) => x.id)], [true, ['choose_web_business', 'human_web_business', 'plans_list_web']]);
@@ -435,4 +443,39 @@ eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
 eq('greeting name: a company in capitals is skipped', first({ name: 'KAYDERN HOLDINGS' }), '');
 eq('greeting name: none', first({ name: null }), '');
+
+// --- What the real chats showed (20 Dec) ---
+{
+  // 1. "Pay with EcoCash" after "Talk to a consultant" got silence (the chat was with the team, nobody had replied yet)
+  const talked = apply(fresh(), { mode: 'human', handover_at: T0 - 60_000, last_human_at: 0, human_until: T0 + 40 * HOUR, lead: 1, intake_step: null });
+  const pay = decide(talked, { kind: 'button', text: 'Pay with EcoCash', buttonId: 'choose_sales' }, T0);
+  eq('Pay with EcoCash after Talk to a consultant: asks for the number, and the bot answers again', [pay.why, pay.patch.mode, pay.patch.intake_step, pay.patch.pay_plan], ['plan chosen: asking for the EcoCash number', 'bot', 'pay_number', 'sales']);
+  const teamActive = apply(fresh(), { mode: 'human', handover_at: T0 - 2 * HOUR, last_human_at: T0 - 3 * 60_000, human_until: T0 + 40 * HOUR, lead: 1 });
+  eq('…also while a person is chatting with them', decide(teamActive, { kind: 'button', text: 'Pay with EcoCash', buttonId: 'choose_assistant' }, T0).patch.intake_step, 'pay_number');
+  eq('a pay tap while a payment is already waiting is not restarted', decide(apply(fresh(), { intake_step: 'pay_wait', intake_at: T0, pay_plan: 'sales', pay_amount: 200 }), { kind: 'button', text: 'Pay with EcoCash', buttonId: 'choose_sales' }, T0).why, 'pay: ignored button');
+
+  // 2. People ask which EcoCash number to send money to
+  for (const t of ['Bot number of eco cash', 'what is your ecocash number?', 'where do i pay', 'send me your account details']) {
+    eq(`"${t}": no money goes to a number, we send a request to their phone`, decide(fresh(), text(t), T0).why.startsWith('how to pay'), true);
+  }
+  const knows = decide(apply(fresh(), { intake_plan: 'sales', intake_step: 'plans', intake_at: T0 }), text('ecocash number?'), T0);
+  eq('…with the Pay button of the plan they looked at', [knows.why, knows.replies[0].type === 'buttons' && knows.replies[0].buttons.map((b) => b.id)], ['how to pay', ['choose_sales', 'human_sales']]);
+
+  // 3. The business question was answered with "I don't have one, I want to see what is sold here"
+  const asking = apply(fresh(), { intake_step: 'business', intake_at: T0, lead: 1 });
+  for (const t of ["I don't have I want to see things that are being sold here", 'just looking', 'what do you sell']) {
+    const r = decide(asking, text(t), T0);
+    eq(`"${t}" is not a business: the AI answers and the question stays open`, [r.why, r.askAi, r.patch.intake_step], ['intake: not a business', true, undefined]);
+  }
+  eq('"I sell shoes in Harare" still moves on to the tick-box form', decide(asking, text('I sell shoes in Harare'), T0).patch.intake_step, 'wants');
+
+  // 4. Escaping the EcoCash number prompt
+  const paying = apply(fresh(), { intake_step: 'pay_number', intake_at: T0, pay_plan: 'assistant', pay_amount: 100 });
+  for (const t of ['Home', 'cancel', 'no', 'never mind']) eq(`"${t}" at the EcoCash number prompt leaves it politely`, [decide(paying, text(t), T0).why, decide(paying, text(t), T0).patch.intake_step], ['pay: cancelled', 'plans']);
+  eq('a number there still charges', decide(paying, text('0771234567'), T0).why, 'pay: charge');
+
+  // 5. Typed instead of ticked
+  const typed = decide(apply(fresh(), { intake_step: 'wants', intake_at: T0, intake_business: 'a plumbing company' }), text('A bot for a plumbing company'), T0);
+  eq('typed answer: "From what you told us", not "ticked"', typed.replies[0].type === 'text' && typed.replies[0].body.includes('From what you told us'), true);
+}
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); } else console.log('\nall passed');

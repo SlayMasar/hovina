@@ -274,13 +274,17 @@ const talkTap = (id?: string) => id === 'human' || !!id?.startsWith('human_');
 const payOrTalk = (p: AnyPlan): Btn[] => (setupFee(p) == null ? [talkOn(p)] : [PAY_BTN(p.id), talkOn(p)]);
 
 /** The swipeable cards of the bot plans, or (web) of the website packages. */
-export function plansCarousel(web = false): Reply {
+export function plansCarousel(web = false, recommended?: string | null): Reply {
+  // The plan we suggested goes FIRST: people tap the button on the first card they see, and in the chats that was the cheapest plan whatever we had suggested.
+  const all: AnyPlan[] = web ? WEB_PLANS : PLANS;
+  const first = all.find((p) => p.id === recommended);
+  const ordered = first ? [first, ...all.filter((p) => p !== first)] : all;
   return {
     type: 'carousel',
     body: web ? 'Swipe to see all our website packages 👉' : 'Swipe to see all our plans 👉',
-    cards: (web ? WEB_PLANS : PLANS).map((p) => ({
+    cards: ordered.map((p) => ({
       image: `${SITE}/bot-plans/card-${p.id}.jpg`,
-      body: `*${p.name}*\n${p.price}\n\n${p.points.map((x) => '• ' + x).join('\n')}`,
+      body: `${p === first ? '⭐ *Recommended for you*\n' : ''}*${p.name}*\n${p.price}\n\n${p.points.map((x) => '• ' + x).join('\n')}`,
       buttons: payOrTalk(p),
     })),
   };
@@ -304,7 +308,7 @@ function showWebPlans(c: Contact, now: number, need: string, planId: string): De
   const plan = planOf(planId)!;
   const done = { ...c, intake_wants: JSON.stringify([need]), intake_plan: plan.id };
   return {
-    replies: [{ type: 'text', body: `Thanks! For that, we'd suggest the *${plan.name}*: ${plan.price}.` }, plansCarousel(true)],
+    replies: [{ type: 'text', body: `Thanks! For that, we'd suggest the *${plan.name}*: ${plan.price}.` }, plansCarousel(true, plan.id)],
     patch: { intake_step: 'web_plans', intake_wants: JSON.stringify([need]), intake_plan: plan.id, intake_at: now, lead: 1 },
     alert: 'new lead',
     summary: intakeSummary(done),
@@ -345,8 +349,8 @@ function showPlans(c: Contact, now: number, wants: string[]): Decision {
   const done = { ...c, intake_wants: JSON.stringify(wants), intake_plan: plan.id };
   return {
     replies: [
-      { type: 'text', body: org ? `Thanks! ${ORG_LINE[org]}\n\nThat's our *${plan.name}*: we agree what you need, then give you a quote. Tap *Talk to a consultant* on it below 👇` : `Thanks! From what you ticked, we'd suggest the *${plan.name}*: ${plan.price}.` },
-      plansCarousel(),
+      { type: 'text', body: org ? `Thanks! ${ORG_LINE[org]}\n\nThat's our *${plan.name}*: we agree what you need, then give you a quote. Tap *Talk to a consultant* on it below 👇` : `Thanks! ${wants.some((w) => BOT_JOBS.some((j) => j.title === w)) ? 'From what you ticked' : 'From what you told us'}, we'd suggest the *${plan.name}*: ${plan.price}.` },
+      plansCarousel(false, plan.id),
     ],
     patch: { intake_step: 'plans', intake_wants: JSON.stringify(wants), intake_plan: plan.id, intake_at: now, lead: 1 },
     alert: 'new lead',
@@ -440,7 +444,7 @@ function askNumber(p: AnyPlan, fee: number, again = false, intro = '', monthly =
   const month = monthlyOf(p);
   if (monthly && !again) return [{ type: 'text', body: `${intro}Your *${p.name}* monthly fee is *${usd(fee)}*. We'll send an EcoCash payment request to your phone.\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567* 👇` }];
   const head = again
-    ? "That doesn't look like an EcoCash number. EcoCash numbers start with 077 or 078 🙂\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567*."
+    ? "That doesn't look like an EcoCash number. EcoCash numbers start with 077 or 078 🙂\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567* (or type *cancel* to stop)."
     : `To get started, the setup fee for the *${p.name}* is *${usd(fee)}*${month ? ` (the ${usd(month)}/month only starts once it is live)` : ''}. We'll send an EcoCash payment request to your phone.\n\nWhich EcoCash number should we charge? Reply with it, for example *0771234567* 👇`;
   return [{ type: 'text', body: intro + head }];
 }
@@ -454,6 +458,7 @@ function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
   };
 }
 
+const PAY_ESCAPE = /^(?:home|menu|cancel|back|stop|exit|no|nope|never ?mind|leave it|not now|later)[.!?\s]*$/;
 /** The pay_number / pay_wait steps. A question (or a request for a person) goes to the team, as everywhere else. */
 function payStep(c: Contact, m: Incoming, now: number): Decision | null {
   const monthly = c.pay_kind === 'monthly';
@@ -474,6 +479,7 @@ function payStep(c: Contact, m: Incoming, now: number): Decision | null {
     };
   }
   if (c.intake_step === 'pay_wait') return { replies: [], patch: { intake_at: now }, checkPay: true, why: 'pay: check' };
+  if (PAY_ESCAPE.test(norm(m.text ?? ''))) return { replies: [{ type: 'text', body: 'No problem 👍 Nothing was charged. Tap *Pay with EcoCash* on a plan any time, or type *BOT* to start again.' }], patch: { intake_step: 'plans', intake_at: now }, why: 'pay: cancelled' };
   const words = (m.text ?? '').trim().split(/\s+/).length;
   if ((m.text ?? '').includes('?') || words >= 3) return { ...finishIntake(c, now), askAi: true };     // a question, not a number: the AI may answer and keep their place
   return { replies: askNumber(p, fee, true), patch: { intake_at: now }, why: 'pay: not a number' };
@@ -585,6 +591,8 @@ function startIntake(c: Contact, now: number, source: string): Decision {
   };
 }
 
+const NOT_A_BUSINESS = /\b(?:i (?:do ?n'?t|dont) have (?:a |any )?(?:business|shop|company)|no business|not (?:a|for a|for my) business|just (?:looking|checking|curious|browsing)|(?:sold|selling|for sale) here|what do you sell|are you selling|do you sell)\b/;
+
 /** While the two questions are running. Null = not in the questions (the normal rules apply). */
 function intake(c: Contact, m: Incoming, t: string, now: number): Decision | null {
   if (!c.intake_step || now - (c.intake_at ?? 0) > INTAKE_HOURS * HOUR) return null;
@@ -598,6 +606,8 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
   if (c.intake_step === 'pay_number' || c.intake_step === 'pay_wait') return payStep(c, m, now);
   if (c.intake_step === 'business') {
     if (m.kind !== 'text') return finishIntake(c, now);                       // a photo or voice note: let a person look
+    // "I don't have a business, I just want to see what's sold here": not an answer. The AI replies (we sell no goods) and the question stays open.
+    if (NOT_A_BUSINESS.test(t)) return { replies: [], patch: { intake_at: now }, askAi: true, why: 'intake: not a business' };
     const business = (m.text || '').trim().slice(0, 500);
     return {
       replies: [{ type: 'flow', body: 'Great, thanks! What should the bot do for you? Tap below and tick everything that applies.', cta: 'Choose', flow: 'bot_jobs', screen: 'JOBS' }],
@@ -751,6 +761,22 @@ function pricesDecision(c: Contact, now: number, body: string): Decision {
   };
 }
 
+/**
+ * "What is your EcoCash number?" / "where do I pay?": people expect to send money to a number. We send a payment request to THEIR phone instead.
+ * Answered by the rules (no AI), with the Pay button of the plan they were looking at.
+ */
+const PAY_HOW = /\b(?:eco ?cash|inn ?bucks|merchant|mukuru|bank|account)\b.{0,25}\b(?:number|details|code|account)\b|\b(?:number|details|code)\b.{0,25}\b(?:eco ?cash|inn ?bucks|merchant)\b|\bwhere (?:do|can|should|must|will) (?:i|we) pay\b|\bhow (?:do|can|should|must|will) (?:i|we) pay\b|\bsend (?:you )?(?:the )?money\b/;
+function payHowDecision(c: Contact, now: number): Decision {
+  const p = planOf(c.pay_plan) ?? planOf(c.intake_chosen) ?? planOf(c.intake_plan);
+  const body = "You don't need to send money to a number 🙂 Tap *Pay with EcoCash* on a plan and we send a payment request to your own phone. You just approve it with your EcoCash PIN.\n\nWould you rather pay another way? Tap *Talk to a consultant*.";
+  const flip = { mode: 'bot' as const, human_until: 0 };
+  if (p && setupFee(p) != null) return { replies: [{ type: 'buttons', body, buttons: payOrTalk(p) }], patch: { intake_step: 'plans', intake_at: now, ...flip }, why: 'how to pay' };
+  return { replies: [{ type: 'text', body }, plansCarousel(false, c.intake_plan)], patch: { intake_step: 'plans', intake_at: now, lead: 1, ...flip }, why: 'how to pay: plans' };
+}
+/** A plain "how much / what are your prices": answerable without anyone, so it gets answered even when a chat is with the team, once they have been quiet a while. */
+const PRICE_Q = /\b(?:how much|prices?|pricing|costs?|charges?|fees?|subscriptions?|monthly|rates?|packages?)\b/;
+const QUIET_MINUTES = 15;
+
 /** Someone from the team has replied in this chat and is still on it: the bot stays out of the way. */
 const teamHandling = (c: Contact, now: number) => inHumanMode(c, now) && c.last_human_at >= c.handover_at && c.last_human_at > 0;
 /** A question about timing or progress ("when will it be done?", "how long does it take?", "any update?"): only a person knows, so no price list. */
@@ -770,8 +796,28 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   // A basket from the shop: handled before anything else (the team may be mid-chat; they see it and the customer gets the total).
   if (m.kind === 'order' && m.order) return orderDecision(c, m, now);
 
-  // 1. Someone from the team has replied in this chat: the bot says nothing at all.
-  if (teamOnIt) return { replies: [], patch: {}, alert: 'waiting', why: 'quiet: team handling' };
+  // A payment tap ("Pay with EcoCash") always works, even after "Talk to a consultant" or while a person is on the chat: someone who taps to pay must never get silence.
+  const payTap = m.kind === 'button' || m.kind === 'interactive' ? planOf((m.buttonId ?? '').replace(/^choose_/, '')) : undefined;
+  if (m.buttonId?.startsWith('choose_') && payTap && setupFee(payTap) != null && c.intake_step !== 'pay_number' && c.intake_step !== 'pay_wait') {
+    const d = startPay(c, now, payTap, setupFee(payTap)!);
+    return inHumanMode(c, now) ? { ...d, patch: { ...d.patch, mode: 'bot', human_until: 0 } } : d;
+  }
+
+  // 1. Someone from the team has replied in this chat: the bot says nothing at all, except a plain price or "how do I pay" question once they have been quiet a while.
+  if (teamOnIt) {
+    const quiet = now - c.last_human_at >= QUIET_MINUTES * 60_000;
+    if (quiet && m.kind === 'text' && !STATUS_Q.test(t)) {
+      if (PAY_HOW.test(t)) return { ...payHowDecision(c, now), alert: 'waiting' };
+      if (PRICE_Q.test(t) && t.length <= 90) {
+        const web = interestOf(t) === 'website';
+        return { ...(web ? webPricesDecision(c, now, 'Here are our website packages 👇') : pricesDecision(c, now, 'Here are our bot plans 👇')), alert: 'waiting' };
+      }
+    }
+    return { replies: [], patch: {}, alert: 'waiting', why: 'quiet: team handling' };
+  }
+
+  // "What is your EcoCash number?": nobody sends money to a number here; we ask their phone to approve a payment.
+  if (m.kind === 'text' && PAY_HOW.test(t)) return payHowDecision(c, now);
 
   // Lost ("I don't understand", "give a clue", "?"): one plain line about what we do and three things to tap.
   if (m.kind === 'text' && CONFUSED.test(t) && !/^pay_/.test(c.intake_step || '')) return confusedDecision(c, now);   // (while paying, the payment step handles it)
