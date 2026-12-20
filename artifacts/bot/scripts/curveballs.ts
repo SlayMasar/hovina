@@ -20,6 +20,11 @@ const CASES: Case[] = [
   { from: 'real', text: 'noted', ok: ['pleasantry'] },
   // a later message in a Shona chat: the model used to drop the JSON and the customer was left on read
   { from: 'real 20 Dec', text: 'Ndiri bhoo hngu ririsei bsa', before: [['in', 'Hie'], ['out', "Hi Tanaka, thanks for reaching Hovina! 👋\n\nTell us a little about your business and what you'd like your project to do, and someone from the team will reply right here shortly 🙌"], ['in', 'Muricy'], ['out', 'Ndiripo, maita basa! Ko imi muri sei? 😊']], ok: ['ai: small talk'] },
+  // people who took the shop advert for a phone shop (real chats, 20 Dec)
+  { from: 'real 20 Dec', text: 'how much are the phones, how can we get them', ok: ['ai: small talk'] },
+  { from: 'real 20 Dec', text: 'where can I get the phone', ok: ['ai: small talk'] },
+  { from: 'real 20 Dec', text: 'Htc', ok: ['ai: small talk'] },
+  { from: 'real 20 Dec', text: 'I want Balenciaga Alaska Boot', ok: ['ai: small talk'] },
   // ---- lost / confused
   { text: '?', ok: ['confused: options'] },
   { text: 'what is this', ok: ['confused: options'] },

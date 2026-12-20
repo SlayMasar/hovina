@@ -123,6 +123,7 @@ export function inHumanMode(c: Contact, now: number): boolean {
 export const first = (c: Pick<Contact, 'name'>) => {
   const w = (c.name ?? '').trim().split(/\s+/)[0] ?? '';
   if (w.replace(/[^\p{L}]/gu, '').length < 2) return '';
+  if (/[@\d_./:#]/.test(w) || w.length > 20) return '';   // an email, a handle, a number or a link is not a first name
   if (w.length > 3 && w === w.toUpperCase() && /\p{Lu}/u.test(w)) return '';
   if (/^(the|mr|mrs|ms|dr)\.?$/i.test(w)) return '';
   return ' ' + w;
@@ -362,7 +363,8 @@ export const CODES: { name: string; match: RegExp; buttons?: string[]; start: (c
   // "Watch a demo" and "See plans & prices" on the reply to someone who is lost.
   { name: 'DEMO', match: /(?!)/, buttons: ['see_demo'], start: (c, now) => demoDecision(c, now, 'Want one like this for your business? 👇') },
   { name: 'PRICES', match: /(?!)/, buttons: ['see_prices'], start: (c, now) => pricesDecision(c, now, 'Here are our WhatsApp bot plans 👇') },
-  { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => startWeb(c, now, c.source ?? 'code: WEB') },
+  // Someone already chatting with us (e.g. answering "a website or a WhatsApp bot?") gets the website packages straight away; a fresh chat is asked about its business first.
+  { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => (chattedRecently(c, now) ? webPricesDecision(c, now, 'Great! Here are our website packages 👇 Tap one to start, or tell us about your business and we will advise.') : startWeb(c, now, c.source ?? 'code: WEB')) },
 ];
 const codeFor = (t: string, buttonId?: string) => CODES.find((k) => k.match.test(t) || (!!buttonId && !!k.buttons?.includes(buttonId)));
 const INTAKE_HOURS = 24;
@@ -728,6 +730,14 @@ function demoDecision(c: Contact, now: number, body: string): Decision {
     why: 'demo',
   };
 }
+function webPricesDecision(c: Contact, now: number, body: string): Decision {
+  return {
+    replies: [{ type: 'text', body }, plansCarousel(true)],
+    patch: { intake_step: 'web_plans', intake_at: now, lead: 1, interest: 'website', source: c.source ?? 'chat: website', ...(inHumanMode(c, now) ? { mode: 'bot', human_until: 0 } : {}) },
+    why: 'web prices',
+  };
+}
+
 function pricesDecision(c: Contact, now: number, body: string): Decision {
   return {
     replies: [{ type: 'text', body }, plansCarousel(false)],
