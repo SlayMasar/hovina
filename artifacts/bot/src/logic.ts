@@ -79,6 +79,10 @@ const has = (t: string, words: string[]) => words.some((w) => (w.includes(' ') ?
 const PLEASANTRIES = /^(ok(ay)?|k|kk|sure|cool|great|nice|alright|alright then|noted|thanks?|thank you( so much| very much)?|thanx|thx|ty|ndatenda|maita basa|tatenda|appreciated|perfect|good|fine|yes thanks|will do|👍|🙏|👌|❤️|😊|🙂|👍🏽|👍🏾|🙏🏽|🙏🏾)[ .!🙏👍]*$/u;
 const HUMAN = ['consultant', 'talk to us', 'talk to a person', 'talk to someone', 'speak to', 'real person', 'human', 'agent', 'call me', 'phone me', 'can i call', 'manager', 'representative', 'someone help', 'customer care', 'whatsapp me'];
 const LEAD_PHRASE = /^hi hovina,? i'?d like (a |an )?(.+)$/;
+/** An advert of ours that sells a bot (its headline or text says bot, assistant or autopilot). A future advert for something else just doesn't say those words. */
+const BOT_AD = /\b(bots?|chatbots?|assistants?|autopilot)\b/;
+/** A bare hello, or "send"/"info": nothing yet to answer. */
+const GREETING = /^(hi+|hie|hey+|hello+|hallo|hullo|mhoro|makadii|hesi|howzit|yo|good (morning|afternoon|evening)|send|info|information|start|help|test|ok(ay)?)(\s+(there|hovina|team|guys|sir|madam|bro|please|pliz))?[.!?\s]*$/;
 
 const PRICES =
   '🌐 *Websites, once-off, no monthly hosting fees*\n\n' +
@@ -777,6 +781,10 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
 
   // 2. Came from a Click-to-WhatsApp ad, or one of our ad links ("Hi Hovina, I'd like a website").
   const lead = LEAD_PHRASE.exec(t);
+  // A bot advert and just a hello ("Hey", "Send"): the bot starts its own questions, instead of passing the chat to a person who is not there yet.
+  if (m.referral && m.kind === 'text' && BOT_AD.test(norm(`${m.referral.headline ?? ''} ${m.referral.body ?? ''}`)) && (!t || GREETING.test(t))) {
+    return startIntake(c, now, `ad: ${m.referral.headline || m.referral.source_url || 'Facebook/Instagram'}`);
+  }
   if (m.referral || lead) {
     const interest = interestOf(lead ? lead[2] : norm(`${m.referral?.headline ?? ''} ${m.referral?.body ?? ''} ${t}`)) ?? 'other';
     const source = m.referral ? `ad: ${m.referral.headline || m.referral.source_url || 'Facebook/Instagram'}` : `link: ${interest}`;

@@ -413,6 +413,16 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('"Website" right after we chatted: the website packages, not the business question', [web.why, web.replies.length, web.patch.intake_step], ['web prices', 2, 'web_plans']);
   eq('"Website" from someone new: asked about their business first', decide(fresh(), text('Website'), T0).why, 'web: business?');
 }
+{
+  const ad = { headline: 'Your 24/7 WhatsApp Shop Assistant' };
+  const hi = decide(fresh(), { kind: 'text', text: 'Hey', referral: ad }, T0);
+  eq('a hello from the bot advert: the bot asks about their business, no handover', [hi.why, hi.patch.intake_step, hi.patch.mode, hi.patch.source, hi.alert], ['intake: business?', 'business', 'bot', 'ad: Your 24/7 WhatsApp Shop Assistant', undefined]);
+  eq('"Send" from the bot advert starts the questions too', decide(fresh(), { kind: 'text', text: 'Send', referral: ad }, T0).patch.intake_step, 'business');
+  const answer = decide(apply(fresh(), hi.patch), text('My business is to make shoes'), T0 + 60_000);
+  eq('…and their answer moves on to what the bot should do', [answer.patch.intake_step, answer.patch.intake_business], ['wants', 'My business is to make shoes']);
+  eq('a question from the advert is still passed on, not treated as the business', decide(fresh(), { kind: 'text', text: 'how much is the phone', referral: ad }, T0).patch.intake_step, undefined);
+  eq('an advert that is not about a bot keeps the old welcome', decide(fresh(), { kind: 'text', text: 'Hey', referral: { headline: 'Websites for your business' } }, T0).patch.intake_step, undefined);
+}
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
 eq('greeting name: a company in capitals is skipped', first({ name: 'KAYDERN HOLDINGS' }), '');
