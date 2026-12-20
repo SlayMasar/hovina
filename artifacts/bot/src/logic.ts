@@ -328,7 +328,7 @@ export function orgKind(business?: string | null): 'school' | 'org' | null {
   return null;
 }
 const ORG_LINE = {
-  school: "For a school, we build a full *School Assistant*: fees and EcoCash payments, results, notices, trips and Form 1 applications, all on WhatsApp and linked to your school records.",
+  school: "For a school, we build a full *School Assistant*: fees and EcoCash payments, results, notices, trips and applications, all on WhatsApp and linked to your school records.",
   org: "For an organisation like yours, we build an *Enterprise Bot* around how you work: many staff and branches, your records and systems, and the dashboards you need.",
 };
 
