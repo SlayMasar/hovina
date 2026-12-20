@@ -122,6 +122,9 @@ main.inbox-main{padding:22px 26px}
 .ap .fn{flex:1}
 .ap .bar{height:4px;border-radius:4px;background:#eee8dc;margin-top:6px;overflow:hidden}
 .ap .bar i{display:block;height:100%;width:0;background:var(--green);transition:width .2s}
+.qr button.sure{background:var(--ink)}
+.qr button.sure b,.qr button.sure span{color:#fff}
+.qr button:disabled{opacity:.5;cursor:default}
 .closed{padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);font-size:13.5px;color:var(--mute);text-align:center}
 @media(max-width:1000px){
   main.inbox-main{padding:0}
@@ -269,7 +272,7 @@ function foot(j){
   var f=$('#foot'),open=Date.now()-(j.contact.last_in_at||0)<864e5;
   if(!open){f.innerHTML='<div class="closed">WhatsApp only allows replies within 24 hours of the customer’s last message. <a href="https://wa.me/'+e(j.contact.phone)+'">Message them from your phone</a> instead.</div>';return;}
   if($('#ta'))return;
-  f.innerHTML='<div class="comp"><div class="qr" id="qr"><h6>Quick replies</h6>'+QUICK.map(function(q,i){return '<button data-i="'+i+'"><b>'+e(q[0])+'</b><span>'+e(q[1].split('\n')[0])+'</span></button>';}).join('')+'</div>'+
+  f.innerHTML='<div class="comp"><div class="qr" id="qr"><h6>Send to this customer</h6><button data-k="bot"><b>🤖 Send bot plans</b><span>The swipeable cards, with their buttons</span></button><button data-k="web"><b>🌐 Send website packages</b><span>The swipeable cards, with their buttons</span></button><h6>Quick replies</h6>'+QUICK.map(function(q,i){return '<button data-i="'+i+'"><b>'+e(q[0])+'</b><span>'+e(q[1].split('\n')[0])+'</span></button>';}).join('')+'</div>'+
    '<div class="ap" id="ap"></div><input type="file" id="fileIn" hidden accept="image/jpeg,image/png,video/mp4,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip">'+
    '<div class="field"><button class="qb" id="qb" title="Quick replies">'+I.bolt+'</button><textarea id="ta" rows="1" placeholder="Type a message"></textarea><button class="qb" id="clip" title="Attach a photo or file">'+I.clip+'</button></div><button class="send" id="send" disabled title="Send">'+I.send+'</button></div>';
   var ta=$('#ta'),send=$('#send'),fileIn=$('#fileIn'),ap=$('#ap'),file=null;
@@ -287,7 +290,17 @@ function foot(j){
   ta.oninput=grow;
   ta.onkeydown=function(ev){if(ev.key==='Enter'&&!ev.shiftKey&&window.matchMedia('(min-width:1001px)').matches){ev.preventDefault();doSend();}};
   $('#qb').onclick=function(ev){ev.stopPropagation();$('#qr').classList.toggle('on');this.classList.toggle('on');};
-  [].forEach.call($('#qr').querySelectorAll('button'),function(b){b.onclick=function(){ta.value=QUICK[+b.getAttribute('data-i')][1];grow();ta.focus();};});
+  [].forEach.call($('#qr').querySelectorAll('button[data-i]'),function(b){b.onclick=function(){ta.value=QUICK[+b.getAttribute('data-i')][1];grow();ta.focus();};});
+  // The plan cards: the first tap arms the item ("Tap again to send", no pop-up), the second sends, so a slip of the thumb never sends cards to a customer.
+  [].forEach.call($('#qr').querySelectorAll('button[data-k]'),function(b){
+    var label=b.innerHTML,t=null,kind=b.getAttribute('data-k');
+    b.onclick=function(ev){
+      ev.stopPropagation();
+      if(!b.classList.contains('sure')){[].forEach.call($('#qr').querySelectorAll('button[data-k]'),function(o){o.classList.remove('sure');});b.classList.add('sure');b.innerHTML='<b>Tap again to send</b><span>'+(kind==='web'?'The website packages':'The bot plans')+' go to this customer now</span>';clearTimeout(t);t=setTimeout(function(){b.classList.remove('sure');b.innerHTML=label;},4000);return;}
+      clearTimeout(t);b.disabled=true;b.classList.remove('sure');b.innerHTML='<b>Sending…</b>';
+      api('chat/'+st.c+'/plans',{kind:kind}).then(function(){toast(kind==='web'?'Website packages sent':'Bot plans sent');$('#qr').classList.remove('on');$('#qb').classList.remove('on');}).catch(function(x){toast(x.message,true);}).then(function(){b.disabled=false;b.innerHTML=label;loadChat(false).then(function(){var m=$('#msgs');m.scrollTop=m.scrollHeight;loadList();});});
+    };
+  });
   function sendFile(){
     var fd=new FormData();fd.append('file',file);fd.append('caption',ta.value.trim());
     var x=new XMLHttpRequest();x.open('POST','/Ctrl/api/chat/'+st.c+'/file');x.setRequestHeader('X-Hv','1');
