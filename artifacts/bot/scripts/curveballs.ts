@@ -25,6 +25,9 @@ const CASES: Case[] = [
   { from: 'real 20 Dec', text: 'where can I get the phone', ok: ['ai: small talk'] },
   { from: 'real 20 Dec', text: 'Htc', ok: ['ai: small talk'] },
   { from: 'real 20 Dec', text: 'I want Balenciaga Alaska Boot', ok: ['ai: small talk'] },
+  // timing questions are for a person, not the price list
+  { text: 'when will the website get done?', ok: ['ai: to a person'] },
+  { text: 'how long does the bot take to make', ok: ['ai: to a person'] },
   // ---- lost / confused
   { text: '?', ok: ['confused: options'] },
   { text: 'what is this', ok: ['confused: options'] },

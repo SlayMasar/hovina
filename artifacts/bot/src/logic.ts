@@ -369,7 +369,7 @@ export const CODES: { name: string; match: RegExp; buttons?: string[]; start: (c
   { name: 'DEMO', match: /(?!)/, buttons: ['see_demo'], start: (c, now) => demoDecision(c, now, 'Want one like this for your business? 👇') },
   { name: 'PRICES', match: /(?!)/, buttons: ['see_prices'], start: (c, now) => pricesDecision(c, now, 'Here are our bot plans 👇') },
   // Someone already chatting with us (e.g. answering "a website or a WhatsApp bot?") gets the website packages straight away; a fresh chat is asked about its business first.
-  { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => (chattedRecently(c, now) ? webPricesDecision(c, now, 'Here are our website packages 👇') : startWeb(c, now, c.source ?? 'code: WEB')) },
+  { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => (teamHandling(c, now) ? { replies: [], patch: {}, alert: 'waiting', why: 'quiet: team handling' } : chattedRecently(c, now) ? webPricesDecision(c, now, 'Here are our website packages 👇') : startWeb(c, now, c.source ?? 'code: WEB')) },
 ];
 const codeFor = (t: string, buttonId?: string) => CODES.find((k) => k.match.test(t) || (!!buttonId && !!k.buttons?.includes(buttonId)));
 const INTAKE_HOURS = 24;
@@ -751,6 +751,11 @@ function pricesDecision(c: Contact, now: number, body: string): Decision {
   };
 }
 
+/** Someone from the team has replied in this chat and is still on it: the bot stays out of the way. */
+const teamHandling = (c: Contact, now: number) => inHumanMode(c, now) && c.last_human_at >= c.handover_at && c.last_human_at > 0;
+/** A question about timing or progress ("when will it be done?", "how long does it take?", "any update?"): only a person knows, so no price list. */
+const STATUS_Q = /\b(when|how long|how soon|ready|done|finished|completed?|status|progress|updates?|deliver(?:y|ed)?|deadline|waiting|still)\b/;
+
 /** A question rather than a request ("can it…", "does it…", "how…", or a question mark). */
 const QUESTION = /\?|^(?:can|could|does|do|is|are|will|would|how|what|which|why|when|where|who)\b/;
 
@@ -760,7 +765,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   const code = (m.kind === 'text' || m.kind === 'button') ? codeFor(t, m.buttonId) : undefined;
   if (code) return code.start(c, now);
 
-  const teamOnIt = inHumanMode(c, now) && c.last_human_at >= c.handover_at && c.last_human_at > 0;
+  const teamOnIt = teamHandling(c, now);
 
   // A basket from the shop: handled before anything else (the team may be mid-chat; they see it and the customer gets the total).
   if (m.kind === 'order' && m.order) return orderDecision(c, m, now);
@@ -817,7 +822,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   }
 
   // 7. About something we make: answer it (also while a chat waits for the team, as long as nobody has replied yet).
-  const k = keywordAnswer(t);
+  const k = STATUS_Q.test(t) ? null : keywordAnswer(t);
   // A question about bots ("can the bot reply in Shona?") is answered first (by the AI); a plain "I want a bot" goes straight into the questions.
   if (k?.interest === 'bot') return QUESTION.test(t) && m.kind === 'text' ? { ...startIntake(c, now, c.source ?? 'chat: bot'), askAi: true } : startIntake(c, now, c.source ?? 'chat: bot');
   // "How much?" with no word for what: the AI tells bots from websites from the chat so far; without it, the bot plans (what most people ask about).

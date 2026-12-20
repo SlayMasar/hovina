@@ -423,6 +423,14 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('a question from the advert is still passed on, not treated as the business', decide(fresh(), { kind: 'text', text: 'how much is the phone', referral: ad }, T0).patch.intake_step, undefined);
   eq('an advert that is not about a bot keeps the old welcome', decide(fresh(), { kind: 'text', text: 'Hey', referral: { headline: 'Websites for your business' } }, T0).patch.intake_step, undefined);
 }
+{
+  const talking = apply(fresh(), { mode: 'human', handover_at: T0 - 5 * HOUR, last_human_at: T0 - 2 * HOUR, human_until: T0 + 20 * HOUR, lead: 1, interest: 'website', welcomed_at: T0 - 2 * HOUR });
+  eq('"Website" while you are talking with them: the bot stays out of it', decide(talking, text('Website'), T0).why, 'quiet: team handling');
+  const status = (t: string) => decide(apply(fresh(), { welcomed_at: T0 - 60_000 }), text(t), T0);
+  eq('"when will the website get done?" is not answered with prices', [status('when will the website get done?').why, status('when will the website get done?').askAi], ['new message', true]);
+  eq('…nor "how long does the bot take" or "any update on my site?"', [status('how long does the bot take').why, status('any update on my site?').why], ['new message', 'new message']);
+  eq('a plain "how much is a website?" still gets the prices', status('how much is a website?').why, 'info: website');
+}
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
 eq('greeting name: a company in capitals is skipped', first({ name: 'KAYDERN HOLDINGS' }), '');
