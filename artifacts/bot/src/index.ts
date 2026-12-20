@@ -813,7 +813,7 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     const lastIn = await env.DB.prepare('SELECT last_in_at FROM contacts WHERE phone = ?').bind(phone).first<{ last_in_at: number }>();
     if (now() - (lastIn?.last_in_at ?? 0) > 24 * 3600_000) return json({ error: "WhatsApp only allows replies within 24 hours of the customer's last message." }, 409);
     const web = body.kind === 'web';
-    await deliver(env, phone, { type: 'text', body: web ? 'Here are our website packages 👇 Tap one to start, or tell us about your business and we will advise.' : 'Here are our WhatsApp bot plans 👇 Tap one to start, or tell us about your business and we will advise.' }, 'team');
+    await deliver(env, phone, { type: 'text', body: web ? 'Here are our website packages 👇' : 'Here are our bot plans 👇' }, 'team');
     await deliver(env, phone, plansCarousel(web), 'team');
     // The bot takes the chat back so the cards' buttons (Pay with EcoCash / Talk to a consultant) work, and keeps their place in the plans.
     await patchContact(env, phone, { mode: 'bot', human_until: 0, last_human_at: now(), intake_step: web ? 'web_plans' : 'plans', intake_at: now(), lead: 1, interest: c.interest && c.interest !== 'other' ? c.interest : web ? 'website' : 'bot', source: c.source ?? `chat: ${web ? 'website' : 'bot'}`, unread: 0 });
