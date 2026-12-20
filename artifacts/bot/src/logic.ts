@@ -367,9 +367,9 @@ export const CODES: { name: string; match: RegExp; buttons?: string[]; start: (c
   { name: 'PLANS', match: /(?!)/, buttons: ['see_plans'], start: (c, now) => showPlans(c, now, wantsOf(c)) },
   // "Watch a demo" and "See plans & prices" on the reply to someone who is lost.
   { name: 'DEMO', match: /(?!)/, buttons: ['see_demo'], start: (c, now) => demoDecision(c, now, 'Want one like this for your business? 👇') },
-  { name: 'PRICES', match: /(?!)/, buttons: ['see_prices'], start: (c, now) => pricesDecision(c, now, 'Here are our WhatsApp bot plans 👇') },
+  { name: 'PRICES', match: /(?!)/, buttons: ['see_prices'], start: (c, now) => pricesDecision(c, now, 'Here are our bot plans 👇') },
   // Someone already chatting with us (e.g. answering "a website or a WhatsApp bot?") gets the website packages straight away; a fresh chat is asked about its business first.
-  { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => (chattedRecently(c, now) ? webPricesDecision(c, now, 'Great! Here are our website packages 👇 Tap one to start, or tell us about your business and we will advise.') : startWeb(c, now, c.source ?? 'code: WEB')) },
+  { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => (chattedRecently(c, now) ? webPricesDecision(c, now, 'Here are our website packages 👇') : startWeb(c, now, c.source ?? 'code: WEB')) },
 ];
 const codeFor = (t: string, buttonId?: string) => CODES.find((k) => k.match.test(t) || (!!buttonId && !!k.buttons?.includes(buttonId)));
 const INTAKE_HOURS = 24;
@@ -821,7 +821,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   // A question about bots ("can the bot reply in Shona?") is answered first (by the AI); a plain "I want a bot" goes straight into the questions.
   if (k?.interest === 'bot') return QUESTION.test(t) && m.kind === 'text' ? { ...startIntake(c, now, c.source ?? 'chat: bot'), askAi: true } : startIntake(c, now, c.source ?? 'chat: bot');
   // "How much?" with no word for what: the AI tells bots from websites from the chat so far; without it, the bot plans (what most people ask about).
-  if (k && !interestOf(t) && m.kind === 'text') return { ...pricesDecision(c, now, 'Here are our WhatsApp bot plans 👇'), askAi: true };
+  if (k && !interestOf(t) && m.kind === 'text') return { ...pricesDecision(c, now, 'Here are our bot plans 👇'), askAi: true };
   if (k) {
     const newLead = !!k.interest && !c.lead;
     const more = k.buttons ? '' : '\n\nTell us about your business and what you need, and someone from the team will take it from there 🙌';
