@@ -340,6 +340,9 @@ export const CODES: { name: string; match: RegExp; buttons?: string[]; start: (c
   { name: 'BOT', match: BOT_TRIGGER, buttons: ['start_bot'], start: (c, now) => startIntake(c, now, c.source ?? 'ad: Text BOT') },
   // "See plans" on the follow-up template sent to people who finished the questions before the plans existed.
   { name: 'PLANS', match: /(?!)/, buttons: ['see_plans'], start: (c, now) => showPlans(c, now, wantsOf(c)) },
+  // "Watch a demo" and "See plans & prices" on the reply to someone who is lost.
+  { name: 'DEMO', match: /(?!)/, buttons: ['see_demo'], start: (c, now) => demoDecision(c, now, 'Want one like this for your business? 👇') },
+  { name: 'PRICES', match: /(?!)/, buttons: ['see_prices'], start: (c, now) => pricesDecision(c, now, 'Here are our WhatsApp bot plans 👇') },
   { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => startWeb(c, now, c.source ?? 'code: WEB') },
 ];
 const codeFor = (t: string, buttonId?: string) => CODES.find((k) => k.match.test(t) || (!!buttonId && !!k.buttons?.includes(buttonId)));
@@ -538,9 +541,18 @@ export const BUSINESS_QUESTION =
   'Tell me a little about your business. What do you sell or what services do you offer, and where are you based?\n\n' +
   'For example:\n• "I run a clothing shop in Harare"\n• "I offer catering in Mutare"\n• "I want a bot to help my kids learn Chinese"';
 
+/** The same question for someone who was already chatting in the last few hours: no fresh "hello", straight to the point. */
+export const BUSINESS_QUESTION_AGAIN =
+  "Great, let's get your bot set up 🙌 What kind of business is it for?\n\n" +
+  'Tell me what you sell or the services you offer, and where you\'re based.\n\n' +
+  'For example:\n• "I run a clothing shop in Harare"\n• "I offer catering in Mutare"\n• "I want a bot to help my kids learn Chinese"';
+const RECENT_HOURS = 6;
+/** Has this person been chatting with us (the bot or the team) in the last few hours? */
+const chattedRecently = (c: Contact, now: number) => Math.max(c.welcomed_at || 0, c.handover_at || 0, c.intake_at || 0, c.last_human_at || 0) > now - RECENT_HOURS * HOUR;
+
 function startIntake(c: Contact, now: number, source: string): Decision {
   return {
-    replies: [{ type: 'text', body: BUSINESS_QUESTION }],
+    replies: [{ type: 'text', body: chattedRecently(c, now) ? BUSINESS_QUESTION_AGAIN : BUSINESS_QUESTION }],
     patch: { mode: 'bot', human_until: 0, intake_step: 'business', intake_at: now, intake_business: null, intake_wants: '[]', intake_plan: null, intake_chosen: null, lead: 1, interest: 'bot', source: c.source ?? source },
     why: 'intake: business?',
   };
@@ -666,6 +678,47 @@ export function orderDecision(c: Contact, m: Incoming, now: number): Decision {
   };
 }
 
+/** Someone who doesn't follow what this chat is ("I don't understand", "give me a clue", "what is this?", "?"), in English or Shona. */
+const CONFUSED_SHORT = /^(?:\?+|huh\??|what\??|eh\??|sorry\??|confused|lost|explain|what now|ndoita sei|tsanangura)[.!?]*$/;
+const CONFUSED_PHRASE = new RegExp('(?:^|\\b)(?:' + [
+  "(?:do ?n'?t|didn'?t|not|nt|am not|iam not|im not)\\s*(?:understand|umderstand|undastand|understanding|umderstanding|get it|get you|follow)",
+  "(?:iam|i am|im|i'm)\\s*(?:understanding|umderstanding)",   // "Iam umderstanding" is often "I'm not understanding" with the "not" lost
+  "(?:i am|iam|im|i'm) (?:lost|confused)",
+  '(?:give|gimme)(?: me)? (?:a |some )?clue', 'what do you mean', "what(?:'s|s| is) (?:this|that|going on)",
+  'what (?:should|do) i (?:do|type|say|send)', 'explain (?:please|pliz|plz|more|better|again)',
+  'handisi kunzwisisa', 'handinzwisise', 'handina kunzwisisa', 'hapana chandanzwa', 'zvinorevei', 'handisi kunzwa',
+].join('|') + ')');
+/** Someone who doesn't follow what this chat is ("I don't understand", "give me a clue", "what is this?", "?"), in English or Shona. Short messages only. */
+export const CONFUSED = { test: (t: string) => t.length <= 70 && (CONFUSED_SHORT.test(t) || CONFUSED_PHRASE.test(t)) };
+
+function confusedDecision(c: Contact, now: number): Decision {
+  return {
+    replies: [{ type: 'buttons', body: "No worries 😊 Hovina builds WhatsApp bots for businesses: they answer your customers, take orders and EcoCash payments, day and night.\n\nTap one to start:", buttons: [{ id: 'see_demo', title: 'Watch a demo' }, { id: 'see_prices', title: 'See plans & prices' }, TALK] }],
+    patch: { welcomed_at: now },
+    alert: inHumanMode(c, now) ? 'waiting' : undefined,
+    why: 'confused: options',
+  };
+}
+function demoDecision(c: Contact, now: number, body: string): Decision {
+  const ex = EXAMPLES.sales!;
+  return {
+    replies: [{ type: 'video', link: `${SITE}/bot-plans/${ex.file}`, caption: ex.caption }, { type: 'buttons', body, buttons: [{ id: 'start_bot', title: 'See plans & prices' }, TALK] }],
+    patch: { lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', welcomed_at: now },
+    alert: inHumanMode(c, now) ? 'waiting' : undefined,
+    why: 'demo',
+  };
+}
+function pricesDecision(c: Contact, now: number, body: string): Decision {
+  return {
+    replies: [{ type: 'text', body }, plansCarousel(false)],
+    patch: { intake_step: 'plans', intake_at: now, lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', ...(inHumanMode(c, now) ? { mode: 'bot', human_until: 0 } : {}) },
+    why: 'prices',
+  };
+}
+
+/** A question rather than a request ("can it…", "does it…", "how…", or a question mark). */
+const QUESTION = /\?|^(?:can|could|does|do|is|are|will|would|how|what|which|why|when|where|who)\b/;
+
 export function decide(c: Contact, m: Incoming, now: number): Decision {
   const t = norm(m.text || '');
   // 0. A universal code ("BOT", ...) always starts its flow, even mid-questions or while the team is on the chat.
@@ -679,6 +732,9 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
 
   // 1. Someone from the team has replied in this chat: the bot says nothing at all.
   if (teamOnIt) return { replies: [], patch: {}, alert: 'waiting', why: 'quiet: team handling' };
+
+  // Lost ("I don't understand", "give a clue", "?"): one plain line about what we do and three things to tap.
+  if (m.kind === 'text' && CONFUSED.test(t) && !/^pay_/.test(c.intake_step || '')) return confusedDecision(c, now);   // (while paying, the payment step handles it)
 
   // "Text BOT" (the bots ad), the WhatsApp-bot ad link, or "Get a quote" on a bot answer: two questions first.
   const running = intake(c, m, t, now);
@@ -723,7 +779,10 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
 
   // 7. About something we make: answer it (also while a chat waits for the team, as long as nobody has replied yet).
   const k = keywordAnswer(t);
-  if (k?.interest === 'bot') return startIntake(c, now, c.source ?? 'chat: bot');   // asking about bots: straight into the questions
+  // A question about bots ("can the bot reply in Shona?") is answered first (by the AI); a plain "I want a bot" goes straight into the questions.
+  if (k?.interest === 'bot') return QUESTION.test(t) && m.kind === 'text' ? { ...startIntake(c, now, c.source ?? 'chat: bot'), askAi: true } : startIntake(c, now, c.source ?? 'chat: bot');
+  // "How much?" with no word for what: the AI tells bots from websites from the chat so far; without it, the bot plans (what most people ask about).
+  if (k && !interestOf(t) && m.kind === 'text') return { ...pricesDecision(c, now, 'Here are our WhatsApp bot plans 👇'), askAi: true };
   if (k) {
     const newLead = !!k.interest && !c.lead;
     const more = k.buttons ? '' : '\n\nTell us about your business and what you need, and someone from the team will take it from there 🙌';

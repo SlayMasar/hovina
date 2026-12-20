@@ -36,7 +36,9 @@ eq('a sticker gets no reply', decide(fresh(), { kind: 'sticker', text: '' }, T0)
 
 // Keywords for what we make
 eq('"how much is a website" → prices', decide(fresh(), text('How much is a website?'), T0).why, 'info: website');
-eq('"marii" → prices', decide(fresh(), text('marii'), T0).why, 'info: website');
+eq('"marii" → the AI tells bots from websites; without it, the bot plans', [decide(fresh(), text('marii'), T0).why, decide(fresh(), text('marii'), T0).askAi], ['prices', true]);
+eq('"how much is a website" still gets the website prices', decide(fresh(), text('how much is a website'), T0).why, 'info: website');
+eq('a question about bots goes to the AI first', [decide(fresh(), text('can the bot reply in shona'), T0).askAi, decide(fresh(), text('I want a whatsapp bot'), T0).askAi], [true, undefined]);
 eq('"I need a chatbot" → straight into the bot questions', decide(fresh(), text('I need a chatbot for my shop'), T0).why, 'intake: business?');
 eq('"a system for my school" → apps', decide(fresh(), text('can you build a system for my school'), T0).why, 'info: app');
 eq('"site" inside another word does not count', decide(fresh(), text('I want to visit'), T0).why === 'info: website', false);
@@ -368,6 +370,21 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('a basket with a "let\'s talk" plan goes to a person', [odd.why, odd.patch.mode, odd.alert], ['order: for a person', 'human', 'new lead']);
   eq('an empty basket goes to a person too', decide(fresh(), { kind: 'order', text: '', order: { ids: [] } }, T0).why, 'order: for a person');
   eq('the team talking in the chat does not stop the customer getting their total', decide(apply(fresh(), { mode: 'human', handover_at: T0 - 1000, last_human_at: T0 - 500, human_until: T0 + HOUR }), { kind: 'order', text: '', order: { ids: ['ai'] } }, T0).why, 'order: asking to pay');
+}
+{
+  // lost: one line about what we do and three buttons
+  const lost = decide(fresh(), text('Iam umderstanding give a clue'), T0);
+  eq('someone lost gets the three options', [lost.why, lost.replies[0].type === 'buttons' && lost.replies[0].buttons.map((b) => b.id)], ['confused: options', ['see_demo', 'see_prices', 'human']]);
+  eq('"?" alone counts as lost', decide(fresh(), text('?'), T0).why, 'confused: options');
+  eq('Shona: handisi kunzwisisa', decide(fresh(), text('handisi kunzwisisa'), T0).why, 'confused: options');
+  eq('a real question is not "lost"', decide(fresh(), text('how much is a bot'), T0).why === 'confused: options', false);
+  eq('Watch a demo sends the video', decide(fresh(), { kind: 'button', text: 'Watch a demo', buttonId: 'see_demo' }, T0).replies[0].type, 'video');
+  eq('See plans & prices shows the plans', decide(fresh(), { kind: 'button', text: 'See plans & prices', buttonId: 'see_prices' }, T0).patch.intake_step, 'plans');
+  // BOT after chatting in the last few hours: no fresh hello
+  eq('BOT on a new chat: the full welcome', decide(fresh(), text('Bot'), T0).replies[0].type === 'text' && /hoping you'd drop by/.test((decide(fresh(), text('Bot'), T0).replies[0] as { body: string }).body), true);
+  const chatted = decide(apply(fresh(), { welcomed_at: T0 - 60_000 }), text('Bot'), T0).replies[0] as { body: string };
+  eq('BOT after chatting a minute ago: straight to the question', [/hoping you'd drop by/.test(chatted.body), /What kind of business/.test(chatted.body)], [false, true]);
+  eq('BOT a day later: the full welcome again', /hoping you'd drop by/.test((decide(apply(fresh(), { welcomed_at: T0 - 24 * HOUR }), text('Bot'), T0).replies[0] as { body: string }).body), true);
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
