@@ -1,7 +1,7 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
-import { BOT_JOBS, NUDGE_AFTER, planNameOf, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
+import { BOT_JOBS, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { catalogCsv } from './catalog.ts';
 import { HELP, SOON, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
@@ -206,10 +206,10 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
 }
 
 /** Send one reply to a customer and log it in the inbox. */
-async function deliver(env: Env, phone: string, reply: Reply): Promise<void> {
+async function deliver(env: Env, phone: string, reply: Reply, by = 'bot'): Promise<void> {
   const r = await sendReply(env, phone, reply);
   const shown = reply.type === 'text' ? reply.body : reply.type === 'video' ? `🎬 ${reply.caption}` : reply.type === 'carousel' ? `${reply.body}\n${reply.cards.map((c) => '🖼️ ' + c.body.split('\n').join(' · ')).join('\n')}` : reply.type === 'flow' ? `${reply.body}\n[📝 ${reply.cta}]` : `${reply.type === 'card' ? '🖼️ ' : ''}${reply.body}\n[${(reply.type === 'list' ? reply.rows : reply.buttons).map((b) => b.title).join(' | ')}]`;
-  await logMessage(env, phone, 'out', 'bot', reply.type === 'text' ? 'text' : 'buttons', shown, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
+  await logMessage(env, phone, 'out', by, reply.type === 'text' ? 'text' : 'buttons', shown, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
 }
 
 // ---------- paying for a plan (EcoCash through Mejesi's Pesepay) ----------
@@ -780,7 +780,7 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
       SUM(lead) AS leads, COUNT(*) AS total FROM contacts`).first();
     return json({ rows: rows.results, counts, now: now() });
   }
-  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode|\/file)?$/.exec(p);
+  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode|\/file|\/plans)?$/.exec(p);
   if (!m) return json({ error: 'Not found' }, 404);
   const phone = m[1];
   const c = await getContact(env, phone);
@@ -807,7 +807,18 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     await patchContact(env, phone, { ...teamReplied(now()), unread: 0 });
     return json({ ok: true });
   }
-  const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string };
+  const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string; kind?: string };
+  if (m[2] === '/plans') {
+    // The "send plans" buttons in the chat: the swipeable cards of the bot plans or of the website packages, sent as the team.
+    const lastIn = await env.DB.prepare('SELECT last_in_at FROM contacts WHERE phone = ?').bind(phone).first<{ last_in_at: number }>();
+    if (now() - (lastIn?.last_in_at ?? 0) > 24 * 3600_000) return json({ error: "WhatsApp only allows replies within 24 hours of the customer's last message." }, 409);
+    const web = body.kind === 'web';
+    await deliver(env, phone, { type: 'text', body: web ? 'Here are our website packages 👇 Tap one to start, or tell us about your business and we will advise.' : 'Here are our WhatsApp bot plans 👇 Tap one to start, or tell us about your business and we will advise.' }, 'team');
+    await deliver(env, phone, plansCarousel(web), 'team');
+    // The bot takes the chat back so the cards' buttons (Pay with EcoCash / Talk to a consultant) work, and keeps their place in the plans.
+    await patchContact(env, phone, { mode: 'bot', human_until: 0, last_human_at: now(), intake_step: web ? 'web_plans' : 'plans', intake_at: now(), lead: 1, interest: c.interest && c.interest !== 'other' ? c.interest : web ? 'website' : 'bot', source: c.source ?? `chat: ${web ? 'website' : 'bot'}`, unread: 0 });
+    return json({ ok: true });
+  }
   if (m[2] === '/send') {
     const text = (body.text ?? '').trim();
     if (!text) return json({ error: 'Type a message first' }, 400);

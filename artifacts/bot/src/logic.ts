@@ -273,7 +273,8 @@ const talkOn = (p: AnyPlan): Btn => ({ id: `human_${p.id}`, title: TALK.title })
 const talkTap = (id?: string) => id === 'human' || !!id?.startsWith('human_');
 const payOrTalk = (p: AnyPlan): Btn[] => (setupFee(p) == null ? [talkOn(p)] : [PAY_BTN(p.id), talkOn(p)]);
 
-function plansCarousel(web = false): Reply {
+/** The swipeable cards of the bot plans, or (web) of the website packages. */
+export function plansCarousel(web = false): Reply {
   return {
     type: 'carousel',
     body: web ? 'Swipe to see all our website packages 👉' : 'Swipe to see all our plans 👉',
