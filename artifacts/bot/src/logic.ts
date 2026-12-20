@@ -314,13 +314,32 @@ function startWeb(c: Contact, now: number, source: string): Decision {
   };
 }
 
+/**
+ * Schools and other organisations (churches, hospitals, NGOs, councils, banks...) always get the Enterprise Bot:
+ * what they need (fees, records, many staff, their own systems) is a build we quote after a talk, whatever they ticked.
+ */
+const SCHOOL_WORDS = /\b(schools?|primary|secondary|high school|college|academy|university|varsity|polytechnic|institute|kindergarten|kindergaten|creche|pre-?school|ecd|boarding|chikoro|zvikoro)\b/;
+const ORG_WORDS = /\b(church|churches|ministries|parish|mission|assembly of god|hospital|clinic|medical cent(?:er|re)|ngo|non-?profit|foundation|council|municipality|ministry of|government|parastatal|bank|insurance|microfinance|building society|group of companies|holdings|association|union|sacco)\b/;
+export function orgKind(business?: string | null): 'school' | 'org' | null {
+  const t = norm(business || '');
+  if (!t || /\btutor/.test(t) && !SCHOOL_WORDS.test(t.replace(/\btutor\w*/g, ''))) return null;   // a private tutor is a small business
+  if (SCHOOL_WORDS.test(t)) return 'school';
+  if (ORG_WORDS.test(t)) return 'org';
+  return null;
+}
+const ORG_LINE = {
+  school: "For a school, we build a full *School Assistant*: fees and EcoCash payments, results, notices, trips and Form 1 applications, all on WhatsApp and linked to your school records.",
+  org: "For an organisation like yours, we build an *Enterprise Bot* around how you work: many staff and branches, your records and systems, and the dashboards you need.",
+};
+
 /** After the tick boxes: suggest a plan and show the plans catalogue. The team gets the lead now. */
 function showPlans(c: Contact, now: number, wants: string[]): Decision {
-  const plan = planOf(suggestPlan(wants))!;
+  const org = orgKind(c.intake_business);
+  const plan = planOf(org ? 'enterprise' : suggestPlan(wants))!;
   const done = { ...c, intake_wants: JSON.stringify(wants), intake_plan: plan.id };
   return {
     replies: [
-      { type: 'text', body: `Thanks! From what you ticked, we'd suggest the *${plan.name}*: ${plan.price}.` },
+      { type: 'text', body: org ? `Thanks! ${ORG_LINE[org]}\n\nThat's our *${plan.name}*: we agree what you need, then give you a quote. Tap *Talk to a consultant* on it below 👇` : `Thanks! From what you ticked, we'd suggest the *${plan.name}*: ${plan.price}.` },
       plansCarousel(),
     ],
     patch: { intake_step: 'plans', intake_wants: JSON.stringify(wants), intake_plan: plan.id, intake_at: now, lead: 1 },
@@ -511,7 +530,8 @@ export function payFailedReplies(c: Contact, reason: 'failed' | 'expired' | 'una
 export function intakeSummary(c: Contact): string {
   const wants = wantsOf(c);
   const plan = planOf(c.intake_plan), chosen = planOf(c.intake_chosen);
-  return `${c.interest === 'website' ? '🌐 Website lead' : '🤖 Bot lead'}${c.name ? ': ' + c.name : ''}\n🏪 ${c.intake_business || 'Business not given'}\n✅ Wants: ${wants.length ? wants.join(', ') : 'not chosen yet'}` +
+  const ok = c.interest !== 'website' ? orgKind(c.intake_business) : null;
+  return `${c.interest === 'website' ? '🌐 Website lead' : ok === 'school' ? '🏫 School lead · Enterprise' : ok === 'org' ? '🏢 Organisation lead · Enterprise' : '🤖 Bot lead'}${c.name ? ': ' + c.name : ''}\n🏪 ${c.intake_business || 'Business not given'}\n✅ Wants: ${wants.length ? wants.join(', ') : 'not chosen yet'}` +
     (chosen ? `\n📦 Chose: ${chosen.name} (${chosen.price})` : plan ? `\n💡 Suggested: ${plan.name} (${plan.price})` : '') +
     (c.source ? '\n📣 From: ' + c.source : '');
 }
