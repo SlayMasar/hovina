@@ -878,7 +878,12 @@ const NEXT_BUTTONS: Record<string, Btn[]> = {
 /** Parse the model's JSON answer; anything odd → null (the normal rules answer instead). */
 export function parseAi(raw: string): AiAnswer | null {
   const m = /\{[\s\S]*\}/.exec(raw ?? '');
-  if (!m) return null;
+  if (!m) {
+    // Once a chat has an earlier AI reply, the model sometimes drops the JSON and just chats back in plain text (it copies the
+    // plain replies in the history). A short plain reply is small talk: better said than a customer left on read.
+    const plain = String(raw ?? '').replace(/^["'\s]+|["'\s]+$/g, '');
+    return plain && plain.length <= 400 && !/[{}\[\]]/.test(plain) ? { intent: 'smalltalk', reply: plain } : null;
+  }
   try {
     const j = JSON.parse(m[0]) as { intent?: string; reply?: string };
     const intent = String(j.intent ?? '').toLowerCase() as AiIntent;

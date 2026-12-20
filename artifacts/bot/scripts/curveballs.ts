@@ -18,6 +18,8 @@ const CASES: Case[] = [
   { from: 'real', text: 'I don’t have I want to see things that are being sold here', ok: ['ai: small talk', 'ai: info'] },
   { from: 'real', text: 'Hello Hovina bot', ok: ['intake: business?', 'new message', 'ai: small talk', 'ai: bot'] },
   { from: 'real', text: 'noted', ok: ['pleasantry'] },
+  // a later message in a Shona chat: the model used to drop the JSON and the customer was left on read
+  { from: 'real 20 Dec', text: 'Ndiri bhoo hngu ririsei bsa', before: [['in', 'Hie'], ['out', "Hi Tanaka, thanks for reaching Hovina! 👋\n\nTell us a little about your business and what you'd like your project to do, and someone from the team will reply right here shortly 🙌"], ['in', 'Muricy'], ['out', 'Ndiripo, maita basa! Ko imi muri sei? 😊']], ok: ['ai: small talk'] },
   // ---- lost / confused
   { text: '?', ok: ['confused: options'] },
   { text: 'what is this', ok: ['confused: options'] },
@@ -68,7 +70,7 @@ const fresh = (): Contact => ({ phone: '263770000000', name: 'Test Person', mode
 async function ai(history: Turn[], text: string) {
   const acct = process.env.CF_ACCOUNT_ID;
   if (!acct) throw new Error('set CF_ACCOUNT_ID');
-  const messages = [{ role: 'system', content: SYSTEM_PROMPT + '\n\nThe customer\'s WhatsApp name is Test Person.' }, ...history.map(([d, b]) => ({ role: d === 'in' ? 'user' : 'assistant', content: b })), { role: 'user', content: text }];
+  const messages = [{ role: 'system', content: SYSTEM_PROMPT + '\n\nThe customer\'s WhatsApp name is Test Person.' }, ...history.map(([d, b]) => ({ role: d === 'in' ? 'user' : 'assistant', content: b })), { role: 'user', content: `${text}\n\n[Answer ONLY with the JSON {"intent": ..., "reply": ...} as instructed.]` }];
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (process.env.CLOUDFLARE_API_TOKEN) headers.Authorization = `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`;
   const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${acct}/ai/run/${AI_MODEL}`, { method: 'POST', headers, body: JSON.stringify({ messages, max_tokens: 300, temperature: 0.4, chat_template_kwargs: { enable_thinking: false } }) });

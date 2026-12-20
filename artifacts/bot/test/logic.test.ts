@@ -186,7 +186,7 @@ eq('"Get a quote" on the bot answer starts the questions', decide(fresh(), { kin
 eq('parseAi reads the JSON', parseAi('{"intent":"smalltalk","reply":"Hi! Doing great 😊"}'), { intent: 'smalltalk', reply: 'Hi! Doing great 😊' });
 eq('parseAi finds JSON inside extra text', parseAi('Sure: {"intent":"human","reply":"Someone will reply"} ok')?.intent, 'human');
 eq('parseAi rejects an unknown intent', parseAi('{"intent":"sell","reply":"x"}'), null);
-eq('parseAi rejects junk', parseAi('hello'), null);
+eq('parseAi rejects junk', [parseAi(''), parseAi('{not json'), parseAi('[1,2]')], [null, null, null]);
 eq('a real price is allowed', safeAiReply('The E-commerce Website is $350 once-off.'), true);
 eq('…also at the end of a sentence, or as $120.00', safeAiReply('It is $350. The business one is $120.00'), true);
 eq('an invented price is blocked', safeAiReply('We can do it for $25!'), false);
@@ -398,6 +398,13 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('…and the team is told it is a school lead', /🏫 School lead · Enterprise/.test(d.summary || ''), true);
   const shop = apply(fresh(), { intake_step: 'wants', intake_at: T0, intake_business: 'I sell perfumes', lead: 1, interest: 'bot' });
   eq('a shop that ticks "answer customers" still gets the Assistant', decide(shop, { kind: 'interactive', text: '', flow: { jobs: ['want_answer'] } }, T0 + 1000).patch.intake_plan, 'assistant');
+}
+{
+  // the model sometimes answers in plain text (it copies the plain replies in the chat history): small talk, never silence
+  eq('a plain-text AI answer is small talk', parseAi('Ndiri bhoowo zvangu, maita basa! Ko imi muri sei? 😊'), { intent: 'smalltalk', reply: 'Ndiri bhoowo zvangu, maita basa! Ko imi muri sei? 😊' });
+  eq('a JSON answer is still read as before', parseAi('{"intent":"bot","reply":"Yes, we do."}'), { intent: 'bot', reply: 'Yes, we do.' });
+  eq('a broken JSON answer is not sent', parseAi('{"intent":"bot","reply":'), null);
+  eq('a very long plain text is not sent', parseAi('x'.repeat(500)), null);
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');

@@ -67,7 +67,8 @@ export async function askAi(env: Env, phone: string, text: string, name?: string
   const messages = [
     { role: 'system', content: SYSTEM_PROMPT + (name ? `\n\nThe customer's WhatsApp name is ${name}.` : '') },
     ...past,
-    { role: 'user', content: text.slice(0, 1000) },
+    // A reminder after the customer's words keeps the JSON format even deep into a chat (the earlier replies in the history are plain text).
+    { role: 'user', content: `${text.slice(0, 1000)}\n\n[Answer ONLY with the JSON {"intent": ..., "reply": ...} as instructed.]` },
   ];
   try {
     const out = (await Promise.race([
