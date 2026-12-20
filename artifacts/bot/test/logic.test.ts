@@ -406,6 +406,13 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('a broken JSON answer is not sent', parseAi('{"intent":"bot","reply":'), null);
   eq('a very long plain text is not sent', parseAi('x'.repeat(500)), null);
 }
+{
+  eq('greeting name: an email is not a name', [first({ name: 'Luckymoredhera@email' }), first({ name: 'user_1234' }), first({ name: 'Sunny' })], ['', '', ' Sunny']);
+  const asked = apply(fresh(), { welcomed_at: T0 - 60_000, interest: 'other' });
+  const web = decide(asked, text('Website'), T0);
+  eq('"Website" right after we chatted: the website packages, not the business question', [web.why, web.replies.length, web.patch.intake_step], ['web prices', 2, 'web_plans']);
+  eq('"Website" from someone new: asked about their business first', decide(fresh(), text('Website'), T0).why, 'web: business?');
+}
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
 eq('greeting name: a company in capitals is skipped', first({ name: 'KAYDERN HOLDINGS' }), '');
