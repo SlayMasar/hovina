@@ -190,7 +190,7 @@ if(window.Notification&&Notification.permission==='default'){var bell=$('#bell')
 $('#q').oninput=function(){st.q=this.value.trim().toLowerCase();drawList();};
 
 function url(){var q=new URLSearchParams();if(st.f!=='needs')q.set('f',st.f);if(st.c)q.set('c',st.c);return '/Ctrl/inbox'+(q.toString()?'?'+q:'');}
-function go(c,push){st.c=c;st.lastId=0;if(push!==false)history.pushState(null,'',url());root.classList.toggle('chat-open',!!c);document.body.classList.toggle('chat-open',!!c);drawList();openChat();}
+function go(c,push){st.c=c;st.lastId=0;st.lastKey='';if(push!==false)history.pushState(null,'',url());root.classList.toggle('chat-open',!!c);document.body.classList.toggle('chat-open',!!c);drawList();openChat();}
 window.onpopstate=function(){var q=new URLSearchParams(location.search);st.f=q.get('f')||'needs';go((q.get('c')||'').replace(/\D/g,'')||null,false);loadList();};
 
 // ---------- list ----------
@@ -258,8 +258,9 @@ function loadChat(first){
   var c0=st.c;return api('chat/'+c0).then(function(j){if(st.c!==c0)return;st.now=j.now;st.contact=j.contact;header(j.contact);
     var box=$('#msgs'),near=box.scrollHeight-box.scrollTop-box.clientHeight<120,day='',h='';
     j.messages.forEach(function(m){var d=new Date(m.created_at).toDateString();if(d!==day){day=d;h+='<div class="day">'+e(tz(m.created_at,{weekday:'short',day:'numeric',month:'short'}))+'</div>';}h+=bubble(m);});
-    var last=j.messages.length?j.messages[j.messages.length-1].id:0;
-    if(last!==st.lastId||first){box.innerHTML=h;if(first||near)box.scrollTop=box.scrollHeight;st.lastId=last;}
+    // redraw when a message comes in OR a tick changes (sent, delivered, read, failed), keeping the scroll place
+    var last=j.messages.length?j.messages[j.messages.length-1].id:0,key=last+'|'+j.messages.map(function(m){return m.dir==='out'?m.status||'':'';}).join(',');
+    if(key!==st.lastKey||first){var keep=box.scrollTop,grew=last!==st.lastId;box.innerHTML=h;if(first||(grew&&near))box.scrollTop=box.scrollHeight;else box.scrollTop=keep;st.lastId=last;st.lastKey=key;}
     foot(j);
     var r=st.rows.filter(function(x){return x.phone===c0;})[0];if(r&&r.unread){r.unread=0;drawList();}
   }).catch(function(x){toast(x.message,true);});
