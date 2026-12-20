@@ -5,6 +5,7 @@ import { catalogCsv, catalogRows } from '../src/catalog.ts';
 import { clientStatus, paymentsCsv } from '../src/clients.ts';
 import { startMonthlyPay, monthlyPaidDecision } from '../src/logic.ts';
 import { addMonth, parseTeamCommand, planMonthly, reminderDue, reminderText, subsList, zwNumber, SOON } from '../src/subs.ts';
+import { orgKind } from '../src/logic.ts';
 import { orderDecision, planNameOf, botNeeds, nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
@@ -385,6 +386,18 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const chatted = decide(apply(fresh(), { welcomed_at: T0 - 60_000 }), text('Bot'), T0).replies[0] as { body: string };
   eq('BOT after chatting a minute ago: straight to the question', [/hoping you'd drop by/.test(chatted.body), /What kind of business/.test(chatted.body)], [false, true]);
   eq('BOT a day later: the full welcome again', /hoping you'd drop by/.test((decide(apply(fresh(), { welcomed_at: T0 - 24 * HOUR }), text('Bot'), T0).replies[0] as { body: string }).body), true);
+}
+{
+  // schools and organisations always get the Enterprise Bot, whatever they tick
+  eq('a school is spotted', [orgKind('I run a primary school in Harare'), orgKind('Hovina College, a boarding high school'), orgKind('chikoro chedu cheMutare')], ['school', 'school', 'school']);
+  eq('organisations are spotted', [orgKind('We are a church in Chitungwiza'), orgKind('private clinic'), orgKind('an NGO working with farmers')], ['org', 'org', 'org']);
+  eq('businesses and tutors are not', [orgKind('I sell bricks'), orgKind('I run a clothing shop in Harare'), orgKind('I am a maths tutor'), orgKind('Teaching'), orgKind(null)], [null, null, null, null, null]);
+  const sch = apply(fresh(), { intake_step: 'wants', intake_at: T0, intake_business: 'Greenfield primary school, Harare', lead: 1, interest: 'bot' });
+  const d = decide(sch, { kind: 'interactive', text: '', flow: { jobs: ['want_answer'] } }, T0 + 1000);
+  eq('a school that ticks only "answer customers" is offered Enterprise, with the school line', [d.patch.intake_plan, d.replies[0].type === 'text' && /School Assistant/.test(d.replies[0].body)], ['enterprise', true]);
+  eq('…and the team is told it is a school lead', /🏫 School lead · Enterprise/.test(d.summary || ''), true);
+  const shop = apply(fresh(), { intake_step: 'wants', intake_at: T0, intake_business: 'I sell perfumes', lead: 1, interest: 'bot' });
+  eq('a shop that ticks "answer customers" still gets the Assistant', decide(shop, { kind: 'interactive', text: '', flow: { jobs: ['want_answer'] } }, T0 + 1000).patch.intake_plan, 'assistant');
 }
 eq('greeting name: first name', first({ name: 'Tanya Moyo' }), ' Tanya');
 eq('greeting name: an initial is skipped', first({ name: 'C M Maseko' }), '');
