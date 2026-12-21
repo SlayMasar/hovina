@@ -40,8 +40,11 @@ export interface Contact {
   paid_at?: number | null;
   pay_nudged?: number | null;    // when the team was told they tapped pay but did not pay
   pay_kind?: string | null;      // 'monthly' while paying a monthly fee in the chat
+  intake_nudged?: number | null; // when the "Still there?" reminder went out (once per person)
   notes?: string | null;
   blocked?: number;
+  last_dir?: string | null;     // who wrote last: 'in' (them) or 'out' (us)
+  last_in_at?: number | null;   // their last message (WhatsApp's 24-hour window runs from it)
 }
 
 export interface Incoming {
@@ -600,6 +603,25 @@ function startIntake(c: Contact, now: number, source: string): Decision {
 }
 
 const NOT_A_BUSINESS = /\b(?:i (?:do ?n'?t|dont) have (?:a |any )?(?:business|shop|company)|no business|not (?:a|for a|for my) business|just (?:looking|checking|curious|browsing)|(?:sold|selling|for sale) here|what do you sell|are you selling|do you sell)\b/;
+
+/** The one reminder for people who sent BOT and went quiet at the first question. */
+export const INTAKE_NUDGE = 'Still there? 👋 Just tell me what your business is, even one word like "salon" or "shop" 🙂';
+const NUDGE_WAIT = 3 * HOUR;
+/**
+ * Due when: still at the business question, asked 3+ hours ago, the bot spoke last, nobody from the team stepped in, never reminded,
+ * their last message is under 22 hours old (WhatsApp's 24-hour window), and it is daytime in Harare (7am to 8pm).
+ */
+export function intakeNudgeDue(c: Contact, now: number): boolean {
+  if (c.intake_step !== 'business' || c.intake_nudged || c.blocked) return false;
+  if (c.mode === 'human' && (c.human_until ?? 0) > now) return false;
+  if ((c.last_human_at ?? 0) > (c.intake_at ?? 0)) return false;
+  if (c.last_dir && c.last_dir !== 'out') return false;
+  const asked = c.intake_at ?? 0;
+  if (now - asked < NUDGE_WAIT) return false;
+  if (!c.last_in_at || now - c.last_in_at > 22 * HOUR) return false;
+  const hour = new Date(now + 2 * HOUR).getUTCHours();
+  return hour >= 7 && hour < 20;
+}
 
 /** What the chat is waiting for, in words for the AI. Null = nothing in particular. */
 export function pendingQuestion(c: Contact, now: number): string | null {

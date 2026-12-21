@@ -3,7 +3,7 @@
 declare const process: { exit(code: number): never };
 import { catalogCsv, catalogRows } from '../src/catalog.ts';
 import { clientStatus, paymentsCsv } from '../src/clients.ts';
-import { startMonthlyPay, monthlyPaidDecision } from '../src/logic.ts';
+import { startMonthlyPay, monthlyPaidDecision, intakeNudgeDue, INTAKE_NUDGE } from '../src/logic.ts';
 import { addMonth, parseTeamCommand, planMonthly, reminderDue, reminderText, subsList, zwNumber, SOON } from '../src/subs.ts';
 import { orgKind } from '../src/logic.ts';
 import { orderDecision, planNameOf, botNeeds, nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
@@ -532,5 +532,20 @@ eq('greeting name: none', first({ name: null }), '');
   const school = decide(apply(asked, { intake_business: 'Primary school in Gweru' }), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['answer', 'sell', 'ai', 'connect'] } }, T0);
   eq('…a school: Enterprise', school.patch.intake_plan, 'enterprise');
   eq('Shona greetings are greetings', ['Boe', 'Maresewo', 'mangwanani', 'Bhoo'].map((g) => decide(apply(fresh(), { intake_step: 'business', intake_at: T0, lead: 1 }), text(g), T0).patch.intake_business), [undefined, undefined, undefined, undefined]);
+}
+
+// --- The "Still there?" reminder for people who sent BOT and went quiet at the first question ---
+{
+  const noon = Date.UTC(2026, 11, 21, 10, 0);   // 12:00 Harare
+  const quiet = apply(fresh(), { intake_step: 'business', intake_at: noon - 4 * HOUR, last_in_at: noon - 4 * HOUR, last_dir: 'out', lead: 1 });
+  eq('asked 4 hours ago, no answer, daytime: remind', intakeNudgeDue(quiet, noon), true);
+  eq('…only once', intakeNudgeDue(apply(quiet, { intake_nudged: noon - HOUR }), noon), false);
+  eq('…not before 3 hours', intakeNudgeDue(apply(quiet, { intake_at: noon - 2 * HOUR }), noon), false);
+  eq('…not at night in Harare (11pm)', intakeNudgeDue(quiet, Date.UTC(2026, 11, 21, 21, 0)), false);
+  eq('…not when their last message is over 22 hours old (the 24-hour window)', intakeNudgeDue(apply(quiet, { last_in_at: noon - 23 * HOUR, intake_at: noon - 23 * HOUR }), noon), false);
+  eq('…not when they wrote last', intakeNudgeDue(apply(quiet, { last_dir: 'in' }), noon), false);
+  eq('…not when someone from the team stepped in', intakeNudgeDue(apply(quiet, { last_human_at: noon - HOUR }), noon), false);
+  eq('…not past the business question', intakeNudgeDue(apply(quiet, { intake_step: 'wants' }), noon), false);
+  eq('the reminder text', INTAKE_NUDGE, 'Still there? 👋 Just tell me what your business is, even one word like "salon" or "shop" 🙂');
 }
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); } else console.log('\nall passed');
