@@ -84,7 +84,7 @@ const LEAD_PHRASE = /^hi hovina,? i'?d like (a |an )?(.+)$/;
 /** An advert of ours that sells a bot (its headline or text says bot, assistant or autopilot). A future advert for something else just doesn't say those words. */
 const BOT_AD = /\b(bots?|chatbots?|assistants?|autopilot)\b/;
 /** A bare hello, or "send"/"info": nothing yet to answer. */
-const GREETING = /^(hi+|hie|hey+|hello+|hallo|hullo|mhoro|makadii|hesi|howzit|yo|good (morning|afternoon|evening)|send|info|information|start|help|test|ok(ay)?)(\s+(there|hovina|team|guys|sir|madam|bro|please|pliz))?[.!?\s]*$/;
+const GREETING = /^(hi+|hie|hey+|hello+|hallo|hullo|mhoro|makadii|makadini|hesi|howzit|yo|boe|bho+|maresero|maresewo|mangwanani|masikati|manheru|wadii|sawubona|salibonani|good (morning|afternoon|evening)|send|info|information|start|help|test|ok(ay)?)(\s+(there|hovina|team|guys|sir|madam|bro|please|pliz))?[.!?\s]*$/;
 
 const PRICES =
   '🌐 *Websites, once-off, no monthly hosting fees*\n\n' +
@@ -347,11 +347,16 @@ const ORG_LINE = {
 /** After the tick boxes: suggest a plan and show the plans catalogue. The team gets the lead now. */
 function showPlans(c: Contact, now: number, wants: string[]): Decision {
   const org = orgKind(c.intake_business);
-  const plan = planOf(org ? 'enterprise' : suggestPlan(wants))!;
+  // Small businesses often tick every box, "Branches & my systems" too, and then got "Enterprise: Let's talk" with no price to pay.
+  // For them the AI Bot (which does everything ticked except many branches) is the suggestion; Enterprise stays for organisations, or when branches is the point.
+  let id = org ? 'enterprise' : suggestPlan(wants);
+  const allTicked = id === 'enterprise' && wants.filter((w) => BOT_JOBS.some((j) => j.title === w && j.id !== 'want_other')).length >= 3;
+  if (!org && allTicked) id = 'ai';
+  const plan = planOf(id)!;
   const done = { ...c, intake_wants: JSON.stringify(wants), intake_plan: plan.id };
   return {
     replies: [
-      { type: 'text', body: org ? `Thanks! ${ORG_LINE[org]}\n\nThat's our *${plan.name}*: we agree what you need, then give you a quote. Tap *Talk to a consultant* on it below 👇` : `Thanks! ${wants.some((w) => BOT_JOBS.some((j) => j.title === w)) ? 'From what you ticked' : 'From what you told us'}, we'd suggest the *${plan.name}*: ${plan.price}.` },
+      { type: 'text', body: org ? `Thanks! ${ORG_LINE[org]}\n\nThat's our *${plan.name}*: we agree what you need, then give you a quote. Tap *Talk to a consultant* on it below 👇` : `Thanks! ${wants.some((w) => BOT_JOBS.some((j) => j.title === w)) ? 'From what you ticked' : 'From what you told us'}, we'd suggest the *${plan.name}*: ${plan.price}.${allTicked ? ' (Several branches or your own systems? That is the *Enterprise Bot*, also below.)' : ''}` },
       plansCarousel(false, plan.id),
     ],
     patch: { intake_step: 'plans', intake_wants: JSON.stringify(wants), intake_plan: plan.id, intake_at: now, lead: 1 },
