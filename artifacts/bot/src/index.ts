@@ -197,7 +197,7 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
   const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null, flow: d.flow ?? null, order: d.order ?? null };
   let decision = decide(c, incoming, t);
   // Nothing specific in the rules: let the AI understand it (small talk, Shona, other wording), within the caps.
-  if (decision.askAi) decision = aiDecision(c, await askAi(env, phone, d.text, c.name), t, decision);
+  if (decision.askAi) decision = aiDecision(c, await askAi(env, c, d.text, t, !!decision.step), t, decision);
   if (Object.keys(decision.patch).length) await patchContact(env, phone, decision.patch as Record<string, unknown>);
   for (const reply of decision.replies) await deliver(env, phone, reply);
   if (decision.charge) await startCharge(env, phone, c, decision.charge);

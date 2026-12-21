@@ -276,7 +276,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const ask = decide(mid, text('what is the monthly fee after setup?'), T0 + 1000);
   eq('a question at the plans: the AI may answer first (fallback is the hand-over)', [ask.askAi, ask.patch.mode], [true, 'human']);
   const ans = aiDecision(mid, { intent: 'info', reply: 'Sales Bot is $200 setup then $30/month once it is live.' }, T0 + 2000, ask);
-  eq('…the answer keeps their place (still in the plans, no hand-over, no alert)', [ans.replies[0].type === 'text' && ans.replies[0].body.includes('$30/month') && ans.replies[0].body.includes('Pay with EcoCash'), ans.patch.mode, ans.patch.intake_step, ans.alert], [true, undefined, undefined, undefined]);
+  eq('…the answer keeps their place (still in the plans, no hand-over, no alert, no fixed nudge: the AI brings them back itself)', [ans.replies[0].type === 'text' && ans.replies[0].body === 'Sales Bot is $200 setup then $30/month once it is live.', ans.patch.mode, ans.patch.intake_step, ans.alert], [true, undefined, undefined, undefined]);
   eq('…but if the AI says a person is needed, it is the hand-over', aiDecision(mid, { intent: 'human', reply: 'Someone from the Hovina team will reply right here shortly.' }, T0 + 2000, ask).patch.mode, 'human');
   eq('…and with the AI off or over its cap, the hand-over', aiDecision(mid, null, T0 + 2000, ask), ask);
   const pn = apply(fresh(), { mode: 'bot', intake_step: 'pay_number', intake_at: T0, pay_plan: 'sales', pay_amount: 200 });
@@ -494,5 +494,31 @@ eq('greeting name: none', first({ name: null }), '');
   const plans = apply(fresh(), { intake_step: 'plans', intake_at: T0, intake_plan: 'assistant', lead: 1 });
   eq('typing a plan name at the plans step shows that plan', ['Sales bot', 'sales', 'the AI one', 'enterprise'].map((x) => decide(plans, text(x), T0).why), ['plans: typed sales', 'plans: typed sales', 'plans: typed ai', 'plans: typed enterprise']);
   eq('…and the card has its Pay button', decide(plans, text('Sales bot'), T0).replies[0].type === 'card' && (decide(plans, text('Sales bot'), T0).replies[0] as any).buttons.map((b: any) => b.id).includes('choose_sales'), true);
+}
+
+// --- 21 Dec: the AI reads the whole chat; mid-flow it says whether a message answers what we asked ---
+{
+  const asking = apply(fresh(), { intake_step: 'business', intake_at: T0, lead: 1, interest: 'bot' });
+  const hello = decide(asking, text('Hello'), T0);
+  eq('"Hello" at the business question is not taken as the business: asked again, AI may answer', [hello.why, hello.patch.intake_business, hello.askAi, !!hello.step?.advance], ['intake: not a business', undefined, true, true]);
+  const how = decide(asking, text('How'), T0);
+  eq('"How" is a question, not a business', [how.patch.intake_business, how.askAi], [undefined, true]);
+  const greet = aiDecision(asking, { intent: 'smalltalk', reply: 'Hi there! 😊 What kind of business is the bot for?', answer: false }, T0, hello);
+  eq('…the AI greets back and stays on the question', [greet.why, greet.patch.intake_step, greet.replies[0].type === 'text' && greet.replies[0].body.startsWith('Hi there')], ['ai: question mid-flow', undefined, true]);
+  const one = decide(asking, text('Teaching'), T0);
+  eq('"Teaching" (one word): the AI decides; without it, taken as the business', [one.why, one.askAi, aiDecision(asking, null, T0, one).patch.intake_business], ['intake: wants?', true, 'Teaching']);
+  eq('…and when the AI says it is the answer, the flow moves on', aiDecision(asking, { intent: 'smalltalk', reply: '', answer: true }, T0, one).patch.intake_step, 'wants');
+  eq('"I sell shoes in Harare": clearly the business, no AI needed', [decide(asking, text('I sell shoes in Harare'), T0).askAi, decide(asking, text('I sell shoes in Harare'), T0).patch.intake_step], [undefined, 'wants']);
+  // plans: "this one" picks the suggested plan
+  const plans = apply(fresh(), { intake_step: 'plans', intake_at: T0, intake_plan: 'assistant', lead: 1 });
+  const thisOne = decide(plans, text('This one'), T0);
+  const picked = aiDecision(plans, { intent: 'bot', reply: 'Great choice! 🙌', plan: 'assistant' }, T0, thisOne);
+  eq('"This one" at the plans: the AI points at the suggested plan, and its card (with Pay) is sent', [picked.why, picked.replies.map((r) => r.type), picked.patch.mode], ['ai: picked assistant', ['text', 'card'], undefined]);
+  // pay: a hello at the EcoCash prompt
+  const paying = apply(fresh(), { intake_step: 'pay_number', intake_at: T0, pay_plan: 'sales', pay_amount: 200 });
+  eq('"Hi" at the EcoCash number prompt: the AI may greet back (still waiting for the number)', [decide(paying, text('Hi'), T0).askAi, decide(paying, text('Hi'), T0).patch.intake_step], [true, undefined]);
+  // parseAi
+  eq('parseAi: answer with an empty reply', parseAi('{"intent":"smalltalk","reply":"","answer":true,"plan":"none"}'), { intent: 'smalltalk', reply: '', answer: true });
+  eq('parseAi: a plan id', parseAi('{"intent":"bot","reply":"Nice","answer":false,"plan":"sales"}'), { intent: 'bot', reply: 'Nice', plan: 'sales' });
 }
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); } else console.log('\nall passed');

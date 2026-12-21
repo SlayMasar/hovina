@@ -71,6 +71,8 @@ export interface Decision {
   summary?: string;           // a ready lead summary for the team's alert
   charge?: { phone: string; planId: string; amount: number };  // send this EcoCash payment request (the Worker does it, through Mejesi's Pesepay)
   checkPay?: boolean;         // look up whether the pending payment went through
+  /** Mid-flow and the message may not answer what we asked: the AI reads the chat and says. advance = what to do if it IS the answer (null: no answer expected). */
+  step?: { advance: Decision | null };
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
@@ -481,7 +483,8 @@ function payStep(c: Contact, m: Incoming, now: number): Decision | null {
   if (c.intake_step === 'pay_wait') return { replies: [], patch: { intake_at: now }, checkPay: true, why: 'pay: check' };
   if (PAY_ESCAPE.test(norm(m.text ?? ''))) return { replies: [{ type: 'text', body: 'No problem 👍 Nothing was charged. Tap *Pay with EcoCash* on a plan any time, or type *BOT* to start again.' }], patch: { intake_step: 'plans', intake_at: now }, why: 'pay: cancelled' };
   const words = (m.text ?? '').trim().split(/\s+/).length;
-  if ((m.text ?? '').includes('?') || words >= 3) return { ...finishIntake(c, now), askAi: true };     // a question, not a number: the AI may answer and keep their place
+  if ((m.text ?? '').includes('?') || words >= 3) return { ...finishIntake(c, now), askAi: true, step: { advance: null } };     // a question, not a number: the AI may answer and keep their place
+  if (GREETING.test(norm(m.text ?? ''))) return { replies: askNumber(p, fee, true), patch: { intake_at: now }, askAi: true, step: { advance: null }, why: 'pay: not a number' };
   return { replies: askNumber(p, fee, true), patch: { intake_at: now }, why: 'pay: not a number' };
 }
 
@@ -593,6 +596,49 @@ function startIntake(c: Contact, now: number, source: string): Decision {
 
 const NOT_A_BUSINESS = /\b(?:i (?:do ?n'?t|dont) have (?:a |any )?(?:business|shop|company)|no business|not (?:a|for a|for my) business|just (?:looking|checking|curious|browsing)|(?:sold|selling|for sale) here|what do you sell|are you selling|do you sell)\b/;
 
+/** What the chat is waiting for, in words for the AI. Null = nothing in particular. */
+export function pendingQuestion(c: Contact, now: number): string | null {
+  if (!c.intake_step || now - (c.intake_at ?? 0) > INTAKE_HOURS * HOUR) return null;
+  const pay = planOf(c.pay_plan);
+  switch (c.intake_step) {
+    case 'business': return 'what kind of business they run (what they sell or the services they offer, and where): the bot asked "Tell me a little about your business"';
+    case 'wants': case 'wants_text': return 'what the bot should do for them (the bot sent a tick-box form: tap "Choose")';
+    case 'plans': return 'for them to pick a bot plan from the cards the bot sent (tap "Pay with EcoCash" on one) or tap "Talk to a consultant"';
+    case 'web_business': return 'what kind of business the website is for';
+    case 'web_needs': return 'what the website should mainly do (the bot sent a list to choose from)';
+    case 'web_plans': return 'for them to pick a website package from the cards the bot sent (tap "Pay with EcoCash") or tap "Talk to a consultant"';
+    case 'pay_number': return `their EcoCash number, so we can send the payment request for the ${pay?.name ?? 'plan'} setup fee (${usd(c.pay_amount ?? 0)}) to their phone`;
+    case 'pay_wait': return 'for them to approve the EcoCash payment request on their phone';
+  }
+  return null;
+}
+
+/** Where this chat stands, for the AI: what we're waiting for, what we already know, and whether a person from the team is on it. */
+export function chatBrief(c: Contact, now: number): string {
+  const ago = (ms?: number | null) => { if (!ms) return ''; const m = Math.round((now - ms) / 60_000); return m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+  const lines: string[] = [];
+  const pending = pendingQuestion(c, now);
+  lines.push(pending ? `- The bot is waiting for: ${pending}.` : '- The bot is not waiting for anything in particular.');
+  if (c.interest) lines.push(`- They are interested in: ${c.interest === 'bot' ? 'a WhatsApp bot' : c.interest}.`);
+  if (c.intake_business) lines.push(`- Their business, in their words: "${c.intake_business.slice(0, 200)}".`);
+  const wants = wantsOf(c);
+  if (wants.length) lines.push(`- What they want the bot to do: ${wants.join(', ').slice(0, 250)}.`);
+  const sug = planOf(c.intake_plan);
+  if (sug) lines.push(`- The plan the bot suggested: ${sug.name} (${sug.price}).`);
+  const chosen = planOf(c.intake_chosen);
+  if (chosen && chosen !== sug) lines.push(`- The plan they picked: ${chosen.name} (${chosen.price}).`);
+  if (c.paid_at) lines.push(`- They PAID ${usd(c.pay_amount ?? 0)} ${ago(c.paid_at)}: the team is now handling their build.`);
+  else if (c.pay_at) lines.push(`- They tried to pay ${ago(c.pay_at)}; it has not gone through.`);
+  if (c.last_human_at) lines.push(`- A person from the Hovina team last wrote in this chat ${ago(c.last_human_at)}.`);
+  else if (inHumanMode(c, now)) lines.push('- The chat has been passed to the Hovina team; nobody from the team has replied yet.');
+  return lines.join('\n');
+}
+
+/** A free-text reply that is clearly a description (a few words, not a question or a hello): taken as the answer without asking the AI. */
+const clearAnswer = (t: string) => t.split(' ').length >= 3 && !QUESTION.test(t) && !GREETING.test(t) && !NOT_A_BUSINESS.test(t) && !CONFUSED.test(t);
+/** The question again, short, for when the AI can't help (a hello in the middle of the questions). */
+function reAsk(c: Contact, now: number, body: string): Decision { return { replies: [{ type: 'text', body }], patch: { intake_at: now }, why: 'intake: asked again' }; }
+
 /** While the two questions are running. Null = not in the questions (the normal rules apply). */
 function intake(c: Contact, m: Incoming, t: string, now: number): Decision | null {
   if (!c.intake_step || now - (c.intake_at ?? 0) > INTAKE_HOURS * HOUR) return null;
@@ -606,14 +652,17 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
   if (c.intake_step === 'pay_number' || c.intake_step === 'pay_wait') return payStep(c, m, now);
   if (c.intake_step === 'business') {
     if (m.kind !== 'text') return finishIntake(c, now);                       // a photo or voice note: let a person look
-    // "I don't have a business, I just want to see what's sold here": not an answer. The AI replies (we sell no goods) and the question stays open.
-    if (NOT_A_BUSINESS.test(t)) return { replies: [], patch: { intake_at: now }, askAi: true, why: 'intake: not a business' };
     const business = (m.text || '').trim().slice(0, 500);
-    return {
+    const advance: Decision = {
       replies: [{ type: 'flow', body: 'Great, thanks! What should the bot do for you? Tap below and tick everything that applies.', cta: 'Choose', flow: 'bot_jobs', screen: 'JOBS' }],
       patch: { intake_step: 'wants', intake_business: business, intake_at: now },
       why: 'intake: wants?',
     };
+    if (clearAnswer(t)) return advance;
+    // "Hello", "How?", "Teaching", "I don't have a business, I want to see what's sold": the AI reads the chat and says whether it answers the question.
+    // Without the AI: a hello or a non-answer gets the question again; one or two words are taken as the business, as before.
+    const fallback = GREETING.test(t) || NOT_A_BUSINESS.test(t) || QUESTION.test(t) ? reAsk(c, now, 'Hi 👋 What kind of business is it? Tell me what you sell or the services you offer.') : advance;
+    return { ...fallback, why: fallback === advance ? advance.why : 'intake: not a business', askAi: true, step: { advance } };
   }
   if (c.intake_step === 'wants' || c.intake_step === 'wants_text') {
     const wants = wantsOf(c);
@@ -636,10 +685,23 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
     }
     if (m.buttonId === 'want_more') return { replies: [jobsList(c, false)], patch: { intake_at: now }, why: 'intake: wants?' };  // older single-choice list
     if (m.buttonId === 'want_done') return showPlans(c, now, wants);
-    if (m.kind === 'text' && t) return showPlans(c, now, [...wants, (m.text || '').trim().slice(0, 300)]);
+    if (m.kind === 'text' && t) {
+      const advance = showPlans(c, now, [...wants, (m.text || '').trim().slice(0, 300)]);
+      if (clearAnswer(t) && !GREETING.test(t)) return advance;
+      const fallback = GREETING.test(t) || QUESTION.test(t) ? reAsk(c, now, 'Tap *Choose* above and tick what the bot should do for you 👆 Or just type it.') : advance;
+      return { ...fallback, askAi: true, step: { advance } };
+    }
     return finishIntake(c, now);
   }
   if (c.intake_step === 'web_business') {
+    if (m.kind !== 'text') return finishIntake(c, now);
+    if (!clearAnswer(t)) {
+      const advance = intake({ ...c, intake_step: 'web_business_ok' }, m, t, now)!;
+      const fallback = GREETING.test(t) || NOT_A_BUSINESS.test(t) || QUESTION.test(t) ? reAsk(c, now, 'Hi 👋 What kind of business is the website for?') : advance;
+      return { ...fallback, askAi: true, step: { advance } };
+    }
+  }
+  if (c.intake_step === 'web_business' || c.intake_step === 'web_business_ok') {
     if (m.kind !== 'text') return finishIntake(c, now);
     return {
       replies: [{ type: 'list', body: 'Great, thanks! What do you mainly need the website to do?', button: 'Choose', rows: WEB_NEEDS.map(({ id, title, description }) => ({ id, title, description })) }],
@@ -650,7 +712,12 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
   if (c.intake_step === 'web_needs') {
     const need = WEB_NEEDS.find((n) => n.id === m.buttonId);
     if (need) return showWebPlans(c, now, need.title, need.plan);
-    if (m.kind === 'text' && t) return showWebPlans(c, now, (m.text || '').trim().slice(0, 300), 'web_business');
+    if (m.kind === 'text' && t) {
+      const advance = showWebPlans(c, now, (m.text || '').trim().slice(0, 300), 'web_business');
+      if (clearAnswer(t)) return advance;
+      const fallback = GREETING.test(t) || QUESTION.test(t) ? reAsk(c, now, 'Pick one from the list above 👆, or tell me what the website should do.') : advance;
+      return { ...fallback, askAi: true, step: { advance } };
+    }
     return finishIntake(c, now);
   }
   if (c.intake_step === 'plans' || c.intake_step === 'web_plans') {
@@ -682,7 +749,7 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
       if (fee != null) return startPay(c, now, chosen, fee);     // pay the setup fee by EcoCash, right here
       return finishIntake(c, now, { intake_chosen: chosen.id }, `Great choice! 🙌 You picked the *${chosen.name}*. This one is priced on what you need, so someone from Hovina will reply right here shortly to get ${isWeb(chosen.id) ? 'your website' : 'your build'} started.`, 'plan chosen');
     }
-    return { ...finishIntake(c, now), askAi: m.kind === 'text' };      // a question or anything else: the AI may answer and keep their place, else the team takes it from here
+    return { ...finishIntake(c, now), askAi: m.kind === 'text', step: { advance: null } };      // a question or anything else: the AI reads the chat, answers and keeps their place; without it the team takes it from here
   }
   return null;
 }
@@ -945,7 +1012,7 @@ export function offerFacts(): string {
   const webs = WEB_PLANS.map((p) => `  • ${p.name}: ${p.price}. Includes: ${(p.all ?? p.points).join(', ')}.`).join('\n');
   return `WHATSAPP BOT PLANS (setup fee paid once, then a monthly fee that only starts when the bot is live):\n${bots}\n\nWEBSITE PACKAGES (once-off, no monthly hosting fees):\n${webs}\n\n${EXTRAS_FACTS}\n\n${PROCESS_FACTS}`;
 }
-export interface AiAnswer { intent: AiIntent; reply: string }
+export interface AiAnswer { intent: AiIntent; reply: string; answer?: boolean; plan?: string }
 
 const NEXT_BUTTONS: Record<string, Btn[]> = {
   website: [{ id: 'start_web_landing', title: 'Landing Page $60' }, { id: 'start_web_business', title: 'Business site $120' }, { id: 'start_web_shop', title: 'E-commerce $350' }],
@@ -964,11 +1031,14 @@ export function parseAi(raw: string): AiAnswer | null {
     return plain && plain.length <= 400 && !/[{}\[\]]/.test(plain) ? { intent: 'smalltalk', reply: plain } : null;
   }
   try {
-    const j = JSON.parse(m[0]) as { intent?: string; reply?: string };
+    const j = JSON.parse(m[0]) as { intent?: string; reply?: string; answer?: unknown; plan?: unknown };
     const intent = String(j.intent ?? '').toLowerCase() as AiIntent;
     const reply = String(j.reply ?? '').trim();
+    const answer = j.answer === true || j.answer === 'true';
+    const plan = typeof j.plan === 'string' && ALL_PLANS.some((p) => p.id === j.plan) ? j.plan : undefined;
+    if (answer) return { intent: (['smalltalk', 'info', 'website', 'bot', 'app', 'video', 'human', 'prices', 'prices_web', 'demo'].includes(intent) ? intent : 'smalltalk'), reply, answer: true, ...(plan ? { plan } : {}) };
     if (!['smalltalk', 'info', 'website', 'bot', 'app', 'video', 'human', 'prices', 'prices_web', 'demo'].includes(intent) || !reply) return null;
-    return { intent, reply };
+    return { intent, reply, ...(plan ? { plan } : {}) };
   } catch { return null; }
 }
 
@@ -988,7 +1058,16 @@ export function safeAiReply(reply: string): boolean {
 /** Turn the AI's answer into what we send. `fallback` is what the rules would have done. */
 const IN_FLOW = ['plans', 'web_plans', 'pay_number'];
 export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallback: Decision): Decision {
-  if (!ai || !safeAiReply(ai.reply)) return fallback;
+  // Mid-flow: the AI read the chat and says whether the message answers what we asked, or names a plan ("this one", "the sales one").
+  if (fallback.step && ai) {
+    if (ai.answer && fallback.step.advance) return fallback.step.advance;
+    const named = ai.plan ? planOf(ai.plan) : undefined;
+    if (named && (c.intake_step === 'plans' || c.intake_step === 'web_plans')) {
+      const say = ai.reply && safeAiReply(ai.reply) ? [{ type: 'text' as const, body: ai.reply }] : [];
+      return { replies: [...say, planCard(named)], patch: { intake_at: now }, why: `ai: picked ${named.id}` };
+    }
+  }
+  if (!ai || ai.answer || !ai.reply || !safeAiReply(ai.reply)) return fallback;
   if (ai.intent === 'prices' || ai.intent === 'prices_web') {
     // They asked how much: show the plan cards (with Pay with EcoCash / Talk to a consultant) and carry on from there.
     const web = ai.intent === 'prices_web';
@@ -1009,10 +1088,11 @@ export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallbac
     };
   }
   // A question in the middle of the plans or the payment: answer it and keep their place (a person only if the AI says so).
-  const mid = c.intake_step && IN_FLOW.includes(c.intake_step) && ai.intent !== 'human';
+  // (The AI is told what we are waiting for and brings them back to it in its own words, so no fixed nudge is added, except the number we need to charge.)
+  const mid = c.intake_step && (IN_FLOW.includes(c.intake_step) || fallback.step) && ai.intent !== 'human';
   if (mid) {
-    const nudge = c.intake_step === 'pay_number' ? "\n\nSend your EcoCash number when you're ready, or type *talk to someone*." : "\n\nWhen you're ready, tap *Pay with EcoCash* on a plan above, or *Talk to a consultant*.";
-    return { replies: [{ type: 'text', body: ai.reply + nudge }], patch: { intake_at: now }, why: 'ai: question mid-flow' };
+    const nudge = c.intake_step === 'pay_number' && !/eco ?cash number/i.test(ai.reply) ? "\n\nSend your EcoCash number when you're ready, or type *cancel*." : '';
+    return { replies: [{ type: 'text', body: ai.reply + nudge }], patch: { intake_at: now }, alert: inHumanMode(c, now) ? 'waiting' : undefined, why: 'ai: question mid-flow' };
   }
   const waiting = inHumanMode(c, now);
   if (ai.intent === 'info') {

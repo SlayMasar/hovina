@@ -2,10 +2,10 @@
 // don't, answers only from Hovina's real facts, does a little small talk, and hands anything unsure to a person.
 // Spending is capped: AI_DAILY_LIMIT replies a day in total (default 500) and 12 per chat per day; past that the rules answer.
 import type { Env } from './types.ts';
-import { offerFacts, parseAi, type AiAnswer } from './logic.ts';
+import { chatBrief, offerFacts, parseAi, pendingQuestion, type AiAnswer, type Contact } from './logic.ts';
 
 export const AI_MODEL = '@cf/google/gemma-4-26b-a4b-it';
-const PER_CHAT_PER_DAY = 12;
+const PER_CHAT_PER_DAY = 30;
 
 export const SYSTEM_PROMPT = `You are the WhatsApp assistant for Hovina, a Zimbabwean studio that builds WhatsApp bots, websites, web apps/systems and animated videos for businesses of every size. You chat with people who message Hovina's WhatsApp number.
 
@@ -57,19 +57,62 @@ async function reserve(env: Env, phone: string): Promise<boolean> {
   return true;
 }
 
-/** Ask the model. Null when AI is off, over the cap, slow, or gives an answer we can't use. */
-export async function askAi(env: Env, phone: string, text: string, name?: string | null): Promise<AiAnswer | null> {
-  if (!env.AI || env.AI_OFF === '1') return null;
-  if (!(await reserve(env, phone))) return null;
-  // The last few messages, so small talk follows the conversation.
-  const hist = await env.DB.prepare("SELECT dir, body FROM messages WHERE phone = ? AND kind IN ('text', 'button', 'buttons') ORDER BY id DESC LIMIT 7").bind(phone).all<{ dir: string; body: string }>();
-  const past = hist.results.reverse().slice(0, -1).map((m) => ({ role: m.dir === 'in' ? 'user' : 'assistant', content: (m.body ?? '').replace(/\n\[[^\]]*\]$/, '').slice(0, 500) }));
-  const messages = [
-    { role: 'system', content: SYSTEM_PROMPT + (name ? `\n\nThe customer's WhatsApp name is ${name}.` : '') },
-    ...past,
-    // A reminder after the customer's words keeps the JSON format even deep into a chat (the earlier replies in the history are plain text).
-    { role: 'user', content: `${text.slice(0, 1000)}\n\n[Answer ONLY with the JSON {"intent": ..., "reply": ...} as instructed.]` },
+/** One logged message, for the AI's view of the chat. */
+export interface HistRow { dir: string; by: string; kind: string; body: string | null; created_at: number }
+
+/** How the AI should use the conversation (added under the chat itself). */
+const CONTEXT_RULES = `HOW TO USE THE CONVERSATION:
+- Read the whole conversation above before answering. Answer what the customer means IN THIS CONVERSATION, not just their last words: "this one" or "that" points at what was just shown or suggested; "how much?" right after the website packages is about websites; "hello" or "hi" after a gap is a greeting, so greet them back warmly and pick up where things were.
+- Never repeat a welcome, an introduction or information the bot or the team already gave in this chat. Move the conversation forward one step.
+- Messages from the Hovina team are a real person (Sunny or a colleague). Never contradict them, and don't answer for them on anything they are handling.
+- If the bot is waiting for something (see WHERE THIS CHAT IS), after answering what they said, bring them back to it in a few words of your own (not every time if you just did).`;
+
+const STEP_RULES = (pending: string) => `THE BOT IS IN THE MIDDLE OF ITS QUESTIONS. It is waiting for ${pending}.
+- If the customer's latest message answers that (be generous: any description of a business, idea or project counts, even one word like "Teaching", "Farm", "perfumes", "I sell bricks", or what the bot or site should do), set "answer": true and "reply": "" (the bot moves on by itself).
+- Otherwise (a hello, a question, small talk, doubt), set "answer": false and reply to what they said, then gently bring them back to what the bot is waiting for, in your own words.
+- If they name or point at a plan or package ("this one", "the sales one", "the cheapest", "I'll take the AI bot"), set "plan" to its id: assistant, sales, ai, enterprise, web_landing, web_business, web_shop ("this one" = the plan the bot suggested).`;
+
+/** Who said it, as the AI sees it. */
+const speaker = (r: HistRow) => (r.dir === 'in' ? 'Customer' : r.by === 'team' ? 'Hovina team (a person)' : 'Bot');
+const shown = (r: HistRow) => {
+  const b = (r.body ?? '').replace(/\n\[[^\]]*\]$/, '').replace(/\s*\n+\s*/g, ' / ').trim();
+  return b ? b.slice(0, 320) : `[${r.kind || 'message'}]`;
+};
+
+/**
+ * The messages for the model: the facts and rules, then the conversation so far as a transcript (with who said it and when),
+ * where the chat stands, and last the customer's new message. The transcript sits in the system message, so the model reads it
+ * as context (it used to see only the last few lines as its own plain replies, copied that style and lost the JSON).
+ */
+export function buildMessages(c: Contact, hist: HistRow[], text: string, now: number, step = false): { role: string; content: string }[] {
+  const ago = (ms: number) => { const m = Math.max(0, Math.round((now - ms) / 60_000)); return m < 60 ? `${m}m ago` : m < 2880 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+  const recent = hist.filter((r) => now - r.created_at < 14 * 24 * 3600_000).slice(-20);
+  const transcript = recent.length ? recent.map((r) => `[${ago(r.created_at)}] ${speaker(r)}: ${shown(r)}`).join('\n') : '(this is their first message)';
+  const pending = pendingQuestion(c, now);
+  const system = [
+    SYSTEM_PROMPT,
+    c.name ? `The customer's WhatsApp name is ${c.name}.` : '',
+    `CONVERSATION SO FAR (oldest first):\n${transcript}`,
+    `WHERE THIS CHAT IS:\n${chatBrief(c, now)}`,
+    CONTEXT_RULES,
+    step && pending ? STEP_RULES(pending) : '',
+    step ? 'Answer ONLY with JSON: {"intent":"smalltalk|info|bot|website|app|video|prices|prices_web|demo|human","reply":"your WhatsApp message","answer":true|false,"plan":"plan id or none"}' : '',
+  ].filter(Boolean).join('\n\n');
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: `${text.slice(0, 1000)}\n\n[Answer ONLY with the JSON as instructed.]` },
   ];
+}
+
+/** Ask the model. Null when AI is off, over the cap, slow, or gives an answer we can't use. */
+export async function askAi(env: Env, c: Contact, text: string, now: number, step = false): Promise<AiAnswer | null> {
+  if (!env.AI || env.AI_OFF === '1') return null;
+  if (!(await reserve(env, c.phone))) return null;
+  // The conversation so far (the newest row is the message being answered, so it is left out of the history).
+  const hist = await env.DB.prepare('SELECT dir, by, kind, body, created_at FROM messages WHERE phone = ? ORDER BY id DESC LIMIT 21').bind(c.phone).all<HistRow>();
+  const rows = hist.results.reverse();
+  if (rows.length && rows[rows.length - 1].dir === 'in') rows.pop();
+  const messages = buildMessages(c, rows, text, now, step);
   try {
     const out = (await Promise.race([
       env.AI.run(AI_MODEL, { messages, max_tokens: 300, temperature: 0.4, chat_template_kwargs: { enable_thinking: false } }),
