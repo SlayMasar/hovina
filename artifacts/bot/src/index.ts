@@ -1,8 +1,9 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
-import { BOT_JOBS, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
+import { BOT_JOBS, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Decision, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
+import { askBrain, brainDecision, brainTurn } from './brain.ts';
 import { catalogCsv } from './catalog.ts';
 import { HELP, SOON, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
 
@@ -196,9 +197,17 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
     }
   }
   const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null, flow: d.flow ?? null, order: d.order ?? null };
-  let decision = decide(c, incoming, t);
-  // Nothing specific in the rules: let the AI understand it (small talk, Shona, other wording), within the caps.
-  if (decision.askAi) decision = aiDecision(c, await askAi(env, c, d.text, t, !!decision.step), t, decision);
+  // An ordinary text message: the brain reads the whole chat and decides (cards, prices and payments still come from the code).
+  let decision: Decision | null = null;
+  if (brainTurn(c, incoming, t, env)) {
+    const b = await askBrain(env, c, d.text, t, m.referral?.headline ?? null);
+    if (b) decision = brainDecision(c, b.answer, t, b.seen, m.referral?.headline ?? null, d.text);
+  }
+  if (!decision) {
+    decision = decide(c, incoming, t);
+    // Nothing specific in the rules: let the AI understand it (small talk, Shona, other wording), within the caps.
+    if (decision.askAi) decision = aiDecision(c, await askAi(env, c, d.text, t, !!decision.step), t, decision);
+  }
   if (Object.keys(decision.patch).length) await patchContact(env, phone, decision.patch as Record<string, unknown>);
   for (const reply of decision.replies) await deliver(env, phone, reply);
   if (decision.charge) await startCharge(env, phone, c, decision.charge);
@@ -515,7 +524,9 @@ async function alertTeam(env: Env, req: Request, phone: string, c: Contact & { a
   await env.DB.prepare('UPDATE contacts SET alert_at = ? WHERE phone = ?').bind(t, phone).run();
   const who = `${c.name ?? 'Someone'} (+${phone})`;
   const head = why === 'new lead' ? '🎯 New lead' : why === 'waiting' ? '💬 Waiting for a reply' : `🙋 ${why[0].toUpperCase()}${why.slice(1)}`;
-  const body = summary
+  const body = summary?.startsWith('🧠')
+    ? `${head}: ${who}\n“${preview(d.kind, d.text).slice(0, 160)}”\n${summary}\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`
+    : summary
     ? `${summary.replace(/^(🤖 Bot|🌐 Website) lead(: .*)?/, (_m: string, k: string) => why === 'plan chosen' ? `📦 Plan chosen: ${who}` : `🎯 New ${k.includes('Bot') ? 'bot' : 'website'} lead: ${who}`)}\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`
     : `${head}: ${who}\n“${preview(d.kind, d.text).slice(0, 200)}”\n\nReply: ${base(req)}/Ctrl/inbox?c=${phone}`;
   for (const o of await alertPhones(env)) if (o !== phone) await sendText(env, o, body).catch(() => null);

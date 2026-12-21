@@ -45,6 +45,7 @@ export interface Contact {
   blocked?: number;
   last_dir?: string | null;     // who wrote last: 'in' (them) or 'out' (us)
   last_in_at?: number | null;   // their last message (WhatsApp's 24-hour window runs from it)
+  brain_notes?: string | null;  // the brain's notes card about this customer (JSON: business, need, plan, worries)
 }
 
 export interface Incoming {
@@ -78,7 +79,7 @@ export interface Decision {
   step?: { advance: Decision | null };
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+export const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
 const has = (t: string, words: string[]) => words.some((w) => (w.includes(' ') ? t.includes(w) : new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(t)));
 
 const PLEASANTRIES = /^(ok(ay)?|k|kk|sure|cool|great|nice|alright|alright then|noted|thanks?|thank you( so much| very much)?|thanx|thx|ty|ndatenda|maita basa|tatenda|appreciated|perfect|good|fine|yes thanks|will do|👍|🙏|👌|❤️|😊|🙂|👍🏽|👍🏾|🙏🏽|🙏🏾)[ .!🙏👍]*$/u;
@@ -140,7 +141,7 @@ export const first = (c: Pick<Contact, 'name'>) => {
 const NOTE_EVERY = 12 * HOUR;
 
 /** A person should take this chat. The customer gets at most one short note per 12 hours (none if `note` is null and one was sent recently). */
-function handover(c: Contact, now: number, hours: number, why: string, note: Reply | null, extra: Partial<Contact> = {}): Decision {
+export function handover(c: Contact, now: number, hours: number, why: string, note: Reply | null, extra: Partial<Contact> = {}): Decision {
   const noteDue = now - c.welcomed_at > NOTE_EVERY;
   const reply = note ?? (noteDue ? { type: 'text' as const, body: greetingNote(c, now) } : null);
   return {
@@ -228,7 +229,7 @@ type AnyPlan = { id: string; name: string; price: string; points: string[]; body
 const ALL_PLANS: AnyPlan[] = [...PLANS, ...WEB_PLANS];
 const idsOf = (id?: string | null) => String(id ?? '').split('+').filter(Boolean);
 /** A plan, or a basket of several ("sales+web_landing": bots first, then websites): its price is the setup fees added up, plus the monthly fees of the bots. */
-function planOf(id?: string | null): AnyPlan | undefined {
+export function planOf(id?: string | null): AnyPlan | undefined {
   const parts = idsOf(id);
   if (parts.length <= 1) return ALL_PLANS.find((p) => p.id === id);
   const ps = parts.map((x) => ALL_PLANS.find((p) => p.id === x));
@@ -295,7 +296,7 @@ export function plansCarousel(web = false, recommended?: string | null): Reply {
   };
 }
 
-function planCard(p: AnyPlan): Reply {
+export function planCard(p: AnyPlan): Reply {
   if (isWeb(p.id)) {
     return {
       type: 'card', image: `${SITE}/bot-plans/card-${p.id}.jpg`,
@@ -385,7 +386,7 @@ export const CODES: { name: string; match: RegExp; buttons?: string[]; start: (c
   // Someone already chatting with us (e.g. answering "a website or a WhatsApp bot?") gets the website packages straight away; a fresh chat is asked about its business first.
   { name: 'WEB', match: /^(web|website|websites|a website|web site|i want a website)[.!]*$/, start: (c, now) => (teamHandling(c, now) ? { replies: [], patch: {}, alert: 'waiting', why: 'quiet: team handling' } : chattedRecently(c, now) ? webPricesDecision(c, now, 'Here are our website packages 👇') : startWeb(c, now, c.source ?? 'code: WEB')) },
 ];
-const codeFor = (t: string, buttonId?: string) => CODES.find((k) => k.match.test(t) || (!!buttonId && !!k.buttons?.includes(buttonId)));
+export const codeFor = (t: string, buttonId?: string) => CODES.find((k) => k.match.test(t) || (!!buttonId && !!k.buttons?.includes(buttonId)));
 const INTAKE_HOURS = 24;
 
 const wantsOf = (c: Contact): string[] => { try { return JSON.parse(c.intake_wants || '[]'); } catch { return []; } };
@@ -879,7 +880,7 @@ const PRICE_Q = /\b(?:how much|prices?|pricing|costs?|charges?|fees?|subscriptio
 const QUIET_MINUTES = 15;
 
 /** Someone from the team has replied in this chat and is still on it: the bot stays out of the way. */
-const teamHandling = (c: Contact, now: number) => inHumanMode(c, now) && c.last_human_at >= c.handover_at && c.last_human_at > 0;
+export const teamHandling = (c: Contact, now: number) => inHumanMode(c, now) && c.last_human_at >= c.handover_at && c.last_human_at > 0;
 /** A question about timing or progress ("when will it be done?", "how long does it take?", "any update?"): only a person knows, so no price list. */
 const STATUS_Q = /\b(when|how long|how soon|ready|done|finished|completed?|status|progress|updates?|deliver(?:y|ed)?|deadline|waiting|still)\b/;
 
@@ -1076,7 +1077,7 @@ export function safeAiReply(reply: string): boolean {
   const prices = reply.match(/(?:\$|usd\s?|us\$)\s?(\d[\d,.]*)/gi) ?? [];
   if (prices.some((p) => !ALLOWED_PRICES.has(String(Number(p.replace(/[^\d.]/g, '').replace(/\.+$/, '')))))) return false;
   const links = reply.match(/(https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|co\.zw|net|org|io|app)\b\S*/gi) ?? [];
-  if (links.some((l) => !/hovina\.co\.zw/i.test(l))) return false;
+  if (links.some((l) => !/hovina\.co\.zw|^mejesi\.com\/brand\/College%20of%20Chinese[.,!?)]*$/i.test(l))) return false;
   if (/\b\d+\s*(-|to)?\s*\d*\s*(business\s)?(days?|weeks?|months?)\b/i.test(reply) && !/\/\s*month|per month|a month|month of free support/i.test(reply)) return false;   // no invented timelines
   if (/\b(discount|refund|guarantee[ds]?|money[- ]back|% off)\b/i.test(reply)) return false;                                                                   // no promises about money
   return true;

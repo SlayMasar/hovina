@@ -35,5 +35,6 @@ export interface Env {
   AI?: Ai;                     // Workers AI binding
   AI_DAILY_LIMIT?: string;     // most AI replies per day (default 500)
   BOT_JOBS_FLOW_ID?: string;   // the published WhatsApp Flow with the 'what should the bot do' tick boxes
+  BRAIN_OFF?: string;          // '1' turns the brain off (the fixed flow and the old AI answer)
   AI_OFF?: string;             // '1' turns the AI off (the keyword rules still answer)
 }

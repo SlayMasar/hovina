@@ -46,7 +46,7 @@ Answer ONLY with JSON, nothing else: {"intent":"smalltalk|info|bot|website|app|v
 const harareDay = () => new Date(Date.now() + 2 * 3600_000).toISOString().slice(0, 10);
 
 /** Reserve one AI reply against today's caps. False = over the cap (the rules answer instead). */
-async function reserve(env: Env, phone: string): Promise<boolean> {
+export async function reserve(env: Env, phone: string): Promise<boolean> {
   const day = harareDay();
   const limit = Number(env.AI_DAILY_LIMIT ?? 500) || 500;
   const chat = await env.DB.prepare('SELECT ai_day, ai_n FROM contacts WHERE phone = ?').bind(phone).first<{ ai_day: string | null; ai_n: number }>();
