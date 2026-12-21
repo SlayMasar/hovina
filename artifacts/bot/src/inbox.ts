@@ -76,6 +76,10 @@ main.inbox-main{padding:22px 26px}
 .strip button{border:0;background:none;font:700 12.5px 'DM Sans';color:var(--ink);text-decoration:underline;cursor:pointer;padding:0}
 .msgs{flex:1;overflow-y:auto;padding:16px 6% 10px;display:flex;flex-direction:column;gap:3px;background-color:#efeae2;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cg fill='none' stroke='%23e2dbcf' stroke-width='1.4'%3E%3Ccircle cx='15' cy='16' r='5'/%3E%3Cpath d='M55 10l7 7-7 7-7-7z'/%3E%3Cpath d='M10 62q7-8 14 0t14 0'/%3E%3Crect x='60' y='55' width='13' height='10' rx='2'/%3E%3C/g%3E%3C/svg%3E")}
 .day{align-self:center;font:600 11.5px 'DM Sans';letter-spacing:.3px;background:rgba(255,255,255,.92);border-radius:8px;padding:4px 10px;color:#54656f;margin:10px 0 8px;box-shadow:0 1px .5px rgba(0,0,0,.08)}
+.rmx{display:flex;margin:4px 0 6px;gap:6px}.rmx.out{justify-content:flex-end}
+.rmx button{font:600 13px 'DM Sans';border:1px solid var(--line);background:var(--white);color:#a23b2a;border-radius:16px;padding:7px 13px;cursor:pointer;box-shadow:0 2px 8px rgba(10,42,47,.1);min-height:36px}
+.rmx button.sure{background:#a23b2a;color:#fff;border-color:#a23b2a}
+.rmx small{align-self:center;font-size:12px;color:var(--mute)}
 .b{max-width:min(78%,560px);padding:6px 9px 7px 10px;border-radius:12px;font:400 15px/1.42 'DM Sans';white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px .5px rgba(11,20,26,.13);margin-top:2px}
 .b.in{align-self:flex-start;background:#fff;border-top-left-radius:4px}
 .b.out{align-self:flex-end;border-top-right-radius:4px}
@@ -297,6 +301,22 @@ function header(c){
 }
 document.addEventListener('click',function(){var m=$('#cmenu');if(m)m.classList.remove('on');var q=$('#qr');if(q)q.classList.remove('on');var qb=$('.qb');if(qb)qb.classList.remove('on');});
 function setMode(m){api('chat/'+st.c+'/mode',{mode:m}).then(function(){toast({bot:'The bot is answering again',human:'You’re on it: the bot stays quiet',done:'Marked as done',open:'Reopened'}[m]);loadChat(false);loadList();}).catch(function(x){toast(x.message,true);});}
+// Tap a message to remove it from this inbox (the customer keeps it on their phone: WhatsApp has no "delete for everyone" for businesses).
+document.addEventListener('click',function(ev){
+  var msgs=$('#msgs');if(!msgs||!msgs.contains(ev.target))return;
+  if(ev.target.closest('a,audio,video,button'))return;
+  var b=ev.target.closest('.b[data-id]'),old=$('.rmx');
+  if(old){var same=old.previousElementSibling===b;old.remove();if(same)return;}
+  if(!b||b.getAttribute('data-id')==='0')return;
+  var bar=document.createElement('div');bar.className='rmx'+(b.classList.contains('in')?'':' out');
+  bar.innerHTML='<button>🗑&nbsp; Remove from inbox</button>';b.after(bar);
+  var btn=bar.firstChild,t=null;
+  btn.onclick=function(e2){e2.stopPropagation();
+    if(!btn.classList.contains('sure')){btn.classList.add('sure');btn.textContent='Tap again to remove';bar.insertAdjacentHTML('beforeend','<small>They keep it on their phone</small>');t=setTimeout(function(){bar.remove();},5000);return;}
+    clearTimeout(t);btn.disabled=true;btn.textContent='Removing…';
+    api('chat/'+st.c+'/remove',{id:+b.getAttribute('data-id')}).then(function(){bar.remove();b.remove();toast('Removed from the inbox');loadList();}).catch(function(x){toast(x.message,true);bar.remove();});
+  };
+});
 function bubble(m){
   var body=m.body||'',btns='';var bm=/\n\[([^\]]*)\]$/.exec(body);if(bm){body=body.slice(0,bm.index);btns='<div class="btns">'+bm[1].split(' | ').map(function(t){return '<span>'+e(t)+'</span>';}).join('')+'</div>';}
   var cls=m.dir==='in'?'in':'out '+m.by,lbl=m.by==='bot'?'<div class="lbl">'+I.bot+'Bot</div>':m.by==='team'?'<div class="lbl">You</div>':'';
@@ -311,7 +331,7 @@ function bubble(m){
   else if(m.kind!=='text'&&m.kind!=='button'&&m.kind!=='buttons'&&m.dir==='in')media='<div class="file"><span class="fn"><b>'+e(m.kind)+'</b></span></div>';
   var tick=m.dir==='out'?(m.status==='read'?'<span class="read">'+I.ticks+'</span>':m.status==='delivered'?I.ticks:m.status==='sent'?I.tick:''):'';
   var fail=m.status&&m.status.indexOf('failed')===0?'<span class="fail">Not delivered: '+e(m.status.slice(8))+'</span>':'';
-  return '<div class="b '+cls+'">'+lbl+media+fmt(body)+btns+fail+'<span class="meta">'+tz(m.created_at,{hour:'2-digit',minute:'2-digit'})+tick+'</span></div>';
+  return '<div class="b '+cls+'" data-id="'+(+m.id||0)+'">'+lbl+media+fmt(body)+btns+fail+'<span class="meta">'+tz(m.created_at,{hour:'2-digit',minute:'2-digit'})+tick+'</span></div>';
 }
 function loadChat(first){
   var c0=st.c;return api('chat/'+c0).then(function(j){if(st.c!==c0)return;st.now=j.now;st.contact=j.contact;header(j.contact);
