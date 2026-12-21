@@ -205,7 +205,7 @@ export default function Home() {
           <a className="b-mail" href="mailto:dev@hovina.co.zw">dev@hovina.co.zw</a>
           <ContactForm />
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', marginTop: '32px' }}>
-            <a className="b-pill lime" href="https://wa.me/263776757578">WhatsApp +263 77 675 7578</a>
+            <a className="b-pill lime" href="https://wa.me/263787576767">WhatsApp +263 78 757 6767</a>
             <span style={{ color: '#a6a69e' }}>We will get back to you within 24 hours.</span>
           </div>
           <footer className="b-foot">
