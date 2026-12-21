@@ -521,4 +521,16 @@ eq('greeting name: none', first({ name: null }), '');
   eq('parseAi: answer with an empty reply', parseAi('{"intent":"smalltalk","reply":"","answer":true,"plan":"none"}'), { intent: 'smalltalk', reply: '', answer: true });
   eq('parseAi: a plan id', parseAi('{"intent":"bot","reply":"Nice","answer":false,"plan":"sales"}'), { intent: 'bot', reply: 'Nice', plan: 'sales' });
 }
+
+// --- 21 Dec: a smart-watch seller ticked everything and got "Enterprise: Let's talk" (no price), then tapped Pay on the cheapest card ---
+{
+  const asked = apply(fresh(), { intake_step: 'wants', intake_at: T0, intake_business: 'Sell smart watch', lead: 1 });
+  const all = decide(asked, { kind: 'button', text: '📝 Form sent', flow: { jobs: ['answer', 'sell', 'ai', 'connect'] } }, T0);
+  eq('a small business ticking every box: the AI Bot is suggested (with a price), Enterprise mentioned', [all.patch.intake_plan, all.replies[0].type === 'text' && all.replies[0].body.includes('Enterprise Bot')], ['ai', true]);
+  const branches = decide(asked, { kind: 'button', text: '📝 Form sent', flow: { jobs: ['connect'] } }, T0);
+  eq('…only "Branches & my systems" ticked: still Enterprise', branches.patch.intake_plan, 'enterprise');
+  const school = decide(apply(asked, { intake_business: 'Primary school in Gweru' }), { kind: 'button', text: '📝 Form sent', flow: { jobs: ['answer', 'sell', 'ai', 'connect'] } }, T0);
+  eq('…a school: Enterprise', school.patch.intake_plan, 'enterprise');
+  eq('Shona greetings are greetings', ['Boe', 'Maresewo', 'mangwanani', 'Bhoo'].map((g) => decide(apply(fresh(), { intake_step: 'business', intake_at: T0, lead: 1 }), text(g), T0).patch.intake_business), [undefined, undefined, undefined, undefined]);
+}
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); } else console.log('\nall passed');
