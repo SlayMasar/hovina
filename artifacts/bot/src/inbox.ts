@@ -1,6 +1,7 @@
 // The Inbox: chat list and conversation side by side on a computer, one at a time on a phone (full screen, WhatsApp-like).
 import type { AdminUser } from './auth.ts';
 import { page } from './layout.ts';
+import { PLANS, WEB_PLANS, EXAMPLES, botNeeds, setupFee, monthlyOf, WEB_NEEDS_LIST } from './logic.ts';
 
 const CSS = String.raw`
 main.inbox-main{padding:22px 26px}
@@ -100,13 +101,41 @@ main.inbox-main{padding:22px 26px}
 .send:disabled{opacity:.45;cursor:default}
 .send:not(:disabled):active{transform:scale(.94)}
 .send svg{width:21px;height:21px;margin-left:2px}
-.qr{position:absolute;left:12px;bottom:calc(100% + 8px);background:var(--white);border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 40px rgba(10,42,47,.18);padding:6px;width:min(360px,calc(100% - 24px));display:none;z-index:15}
+.qr{position:absolute;left:10px;bottom:calc(100% + 8px);background:var(--white);border:1px solid var(--line);border-radius:20px;box-shadow:0 18px 44px rgba(10,42,47,.2);padding:10px 12px 10px;width:min(420px,calc(100% - 20px));display:none;z-index:15;max-height:min(560px,calc(100vh - 170px));overflow-y:auto}
 .qr.on{display:block}
-.qr h6{font:600 11px 'DM Mono',monospace;letter-spacing:1.2px;text-transform:uppercase;color:var(--mute);padding:8px 10px 4px}
-.qr button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 10px;border-radius:10px;cursor:pointer}
-.qr button:hover{background:#f4efe6}
-.qr button b{display:block;font:600 14px 'DM Sans'}
-.qr button span{display:block;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qr h6{font:600 11px 'DM Mono',monospace;letter-spacing:1.2px;text-transform:uppercase;color:var(--mute);padding:4px 2px 7px}
+.qs-t{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-bottom:12px}
+.qs-t button{border:1px solid var(--line);background:#fbf8f2;border-radius:14px;padding:10px 3px 9px;font:600 12px 'DM Sans';color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;line-height:1.15;text-align:center;min-height:84px}
+.qs-t button i{width:36px;height:36px;border-radius:12px;display:grid;place-items:center}
+.qs-t button i svg{width:19px;height:19px}
+.qs-t button.hot{background:var(--ink);border-color:var(--ink);color:#fff}
+.qs-t button.hot i{background:#c8f169;color:var(--ink)}
+.qs-t button.sure{background:#c8f169;border-color:#c8f169;color:var(--ink)}
+.qs-t button:disabled{opacity:.5;cursor:default}
+.qs-tb{display:flex;gap:6px;margin-bottom:4px;flex-wrap:wrap}
+.qs-tb button{font:600 13px 'DM Sans';padding:7px 12px;border-radius:18px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+.qs-tb button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.qs-l{min-height:150px}
+.qs-l button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 6px;border-radius:10px;cursor:pointer;color:var(--ink)}
+.qs-l button:hover{background:#f4efe6}
+.qs-l b{display:block;font:600 14px 'DM Sans'}
+.qs-l span{display:block;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qs-l u{text-decoration:none;background:#eef7d6;border-radius:4px;padding:0 3px;color:var(--ink)}
+.qs-sw{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--mute);padding:10px 2px 2px;border-top:1px solid #efe8dc;margin-top:6px;cursor:pointer}
+.qs-sw i{width:36px;height:21px;border-radius:21px;background:#cfc6b7;position:relative;flex:none;transition:background .15s}
+.qs-sw i:after{content:'';position:absolute;left:3px;top:3px;width:15px;height:15px;border-radius:50%;background:#fff;transition:left .15s}
+.qs-sw.on i{background:var(--ink)}.qs-sw.on i:after{left:18px;background:#c8f169}
+.pk{position:fixed;inset:0;background:rgba(10,42,47,.4);z-index:60;display:grid;place-items:center;padding:16px}
+.pk>div{background:#fff;border-radius:22px;box-shadow:0 24px 60px rgba(10,42,47,.35);padding:18px 16px 16px;width:min(420px,100%);max-height:calc(100vh - 32px);overflow-y:auto;color:var(--ink)}
+.pk h3{font:700 18px 'DM Sans'}.pk p{font-size:13px;color:var(--mute);margin:3px 0 12px}
+.pk .o{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:8px;border-radius:14px;border:1.5px solid var(--line);background:#fff;margin-bottom:8px;cursor:pointer;color:var(--ink)}
+.pk .o.on{border-color:var(--ink);background:#fbf8f2}
+.pk .o img{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:none}
+.pk .o b{display:block;font:600 14.5px 'DM Sans'}.pk .o span{font-size:12.5px;color:var(--mute)}
+.pk .o em{font-style:normal;display:inline-block;font:700 10px 'DM Sans';background:#c8f169;border-radius:6px;padding:2px 6px;margin-left:6px;vertical-align:2px}
+.pk .bt{display:flex;gap:8px;margin-top:10px}.pk .bt button{flex:1;padding:13px;border-radius:14px;border:0;font:700 14px 'DM Sans';background:#f4efe6;color:var(--ink);cursor:pointer}
+.pk .bt button.p{background:var(--ink);color:#c8f169}.pk .bt button:disabled{opacity:.6}
+@media(max-width:1000px){.qr{left:8px;right:8px;width:auto}}
 .b video{display:block;max-width:100%;max-height:320px;border-radius:9px;margin:-2px -4px 6px;background:#000}
 .b audio{display:block;width:260px;max-width:100%;height:40px;margin:2px 0 4px}
 .b img.stk{width:130px;max-height:130px;object-fit:contain;margin:0;background:none}
@@ -122,8 +151,6 @@ main.inbox-main{padding:22px 26px}
 .ap .fn{flex:1}
 .ap .bar{height:4px;border-radius:4px;background:#eee8dc;margin-top:6px;overflow:hidden}
 .ap .bar i{display:block;height:100%;width:0;background:var(--green);transition:width .2s}
-.qr button.sure{background:var(--ink)}
-.qr button.sure b,.qr button.sure span{color:#fff}
 .qr button:disabled{opacity:.5;cursor:default}
 .closed{padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);font-size:13.5px;color:var(--mute);text-align:center}
 @media(max-width:1000px){
@@ -149,16 +176,36 @@ main.inbox-main{padding:22px 26px}
 // Client code (no template literals inside, so nothing here is touched by the server).
 const SCRIPT = String.raw`
 (function(){
-var QUICK=[
- ['Taking over','Hi 👋 I\'m a consultant from Hovina, I\'ve taken over from our AI assistant. Happy to help with any questions you might have!'],
- ['Prices','🌐 Websites (once-off, no monthly hosting fees):\n• Landing Page: $60\n• Business Website: $120 (up to 5 pages)\n• E-commerce Website: $350\n• Web apps & systems: priced on what you need'],
- ['About their business','Thanks for reaching out! Tell me a bit about your business: what do you sell or do, and who are your customers?'],
- ['Our work','You can see some of our work at https://hovina.co.zw'],
- ['A quick call?','Would a quick call work? What time suits you?'],
- ['Payment','We take EcoCash, card or cash. We start once the deposit is in.'],
- ['Thanks','Thank you! We will be in touch soon 🙌']
-];
+// The quick actions: replies by sales stage, filled in with the customer's first name and the plan they picked (prices come from the bot's own plan list, HV).
+var STAGES=['Start','Sell','Close','Follow up'];
+function first(c){var n=String(c.name||'').trim().split(/\s+/)[0]||'';return /^[A-Za-z][A-Za-z'-]{1,20}$/.test(n)?n.charAt(0).toUpperCase()+n.slice(1).toLowerCase():'';}
+function planFor(c){return HV.plans[c.intake_chosen]||HV.plans[c.intake_plan]||null;}
+function replies(c){
+  var f=first(c),hi='Hi'+(f?' '+f:'')+' 👋',p=planFor(c),bot=p&&p.bot,what=p?(bot?'bot':'website'):(c.interest==='website'?'website':'bot');
+  var price=p?(p.fee==null?'The '+p.name+' is priced on what you need. Tell me a bit more about it and I\'ll put a quote together for you.':'The '+p.name+' is '+p.price+(p.month?' (the monthly fee only starts once it is live)':'')+'. Would you like to go ahead?')
+    :'🤖 WhatsApp bots from '+HV.botFrom+'\n🌐 Websites from '+HV.webFrom+'\nWant me to send you the full list?';
+  var pay=p&&p.fee!=null?'You pay the '+p.feeTxt+(bot?' setup fee':'')+' by EcoCash to get started. We send a payment request to your phone and you approve it there.'+(p.month?' The '+p.monthTxt+'/month only starts once your bot is live.':'')
+    :'You pay by EcoCash to get started. We send a payment request to your phone and you approve it there. For bots, the monthly fee only starts once the bot is live.';
+  var needs=HV.needs[p?p.id:(what==='website'?'web':'assistant')]||HV.needs.assistant;
+  return [
+    [0,'Taking over',hi+' I\'m a consultant from Hovina, I\'ve taken over from our AI assistant. Happy to help with any questions you might have!'],
+    [0,'About their business','Tell me a bit about your business: what do you sell or do, and who are your customers?'],
+    [1,'Prices',price],
+    [1,'Our work','Here\'s some of what we\'ve built: https://hovina.co.zw'],
+    [1,'Book a call','Would a quick call work? What day and time suit you?'],
+    [2,'How payment works',pay],
+    [2,'What we need from you',(p?'For the '+p.name+' we need:':'To get started we need:')+'\n'+needs.map(function(x){return '• '+x;}).join('\n')+'\n\nWe start as soon as we have these ✅'],
+    [2,'Payment received','Payment received, thank you'+(f?' '+f:'')+' 🙌 We\'re starting on your '+(p?p.name:what)+' and will keep you updated right here.'],
+    [3,'Checking in',hi+' Just checking in. Did you get a chance to look at the '+(what==='website'?'packages':'plans')+'? Happy to answer any questions.'],
+    [3,'Still interested?','Still keen on a '+what+' for your business? We can start whenever you\'re ready 😊'],
+    [3,'Thanks','Thank you! We\'ll be in touch soon 🙌']
+  ];
+}
 var I={
+ qbot:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg>',
+ qweb:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/></svg>',
+ qvid:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>',
+ qpay:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></svg>',
  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
  dots:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>',
  bell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg>',
@@ -270,10 +317,11 @@ function loadChat(first){
   }).catch(function(x){toast(x.message,true);});
 }
 function foot(j){
+  st.ct=j.contact;
   var f=$('#foot'),open=Date.now()-(j.contact.last_in_at||0)<864e5;
   if(!open){f.innerHTML='<div class="closed">WhatsApp only allows replies within 24 hours of the customer’s last message. <a href="https://wa.me/'+e(j.contact.phone)+'">Message them from your phone</a> instead.</div>';return;}
   if($('#ta'))return;
-  f.innerHTML='<div class="comp"><div class="qr" id="qr"><h6>Send to this customer</h6><button data-k="bot"><b>🤖 Send bot plans</b><span>The swipeable cards, with their buttons</span></button><button data-k="web"><b>🌐 Send website packages</b><span>The swipeable cards, with their buttons</span></button><h6>Quick replies</h6>'+QUICK.map(function(q,i){return '<button data-i="'+i+'"><b>'+e(q[0])+'</b><span>'+e(q[1].split('\n')[0])+'</span></button>';}).join('')+'</div>'+
+  f.innerHTML='<div class="comp"><div class="qr" id="qr"></div>'+
    '<div class="ap" id="ap"></div><input type="file" id="fileIn" hidden accept="image/jpeg,image/png,video/mp4,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip">'+
    '<div class="field"><button class="qb" id="qb" title="Quick replies">'+I.bolt+'</button><textarea id="ta" rows="1" placeholder="Type a message"></textarea><button class="qb" id="clip" title="Attach a photo or file">'+I.clip+'</button></div><button class="send" id="send" disabled title="Send">'+I.send+'</button></div>';
   var ta=$('#ta'),send=$('#send'),fileIn=$('#fileIn'),ap=$('#ap'),file=null;
@@ -290,18 +338,53 @@ function foot(j){
   fileIn.onchange=function(){file=fileIn.files&&fileIn.files[0]||null;showFile();};
   ta.oninput=grow;
   ta.onkeydown=function(ev){if(ev.key==='Enter'&&!ev.shiftKey&&window.matchMedia('(min-width:1001px)').matches){ev.preventDefault();doSend();}};
-  $('#qb').onclick=function(ev){ev.stopPropagation();$('#qr').classList.toggle('on');this.classList.toggle('on');};
-  [].forEach.call($('#qr').querySelectorAll('button[data-i]'),function(b){b.onclick=function(){ta.value=QUICK[+b.getAttribute('data-i')][1];grow();ta.focus();};});
-  // The plan cards: the first tap arms the item ("Tap again to send", no pop-up), the second sends, so a slip of the thumb never sends cards to a customer.
-  [].forEach.call($('#qr').querySelectorAll('button[data-k]'),function(b){
-    var label=b.innerHTML,t=null,kind=b.getAttribute('data-k');
-    b.onclick=function(ev){
-      ev.stopPropagation();
-      if(!b.classList.contains('sure')){[].forEach.call($('#qr').querySelectorAll('button[data-k]'),function(o){o.classList.remove('sure');});b.classList.add('sure');b.innerHTML='<b>Tap again to send</b><span>'+(kind==='web'?'The website packages':'The bot plans')+' go to this customer now</span>';clearTimeout(t);t=setTimeout(function(){b.classList.remove('sure');b.innerHTML=label;},4000);return;}
-      clearTimeout(t);b.disabled=true;b.classList.remove('sure');b.innerHTML='<b>Sending…</b>';
-      api('chat/'+st.c+'/plans',{kind:kind}).then(function(){toast(kind==='web'?'Website packages sent':'Bot plans sent');$('#qr').classList.remove('on');$('#qb').classList.remove('on');}).catch(function(x){toast(x.message,true);}).then(function(){b.disabled=false;b.innerHTML=label;loadChat(false).then(function(){var m=$('#msgs');m.scrollTop=m.scrollHeight;loadList();});});
+  $('#qb').onclick=function(ev){ev.stopPropagation();var q=$('#qr'),on=!q.classList.contains('on');if(on)drawQs();q.classList.toggle('on',on);this.classList.toggle('on',on);};
+  $('#qr').onclick=function(ev){ev.stopPropagation();};
+  var qtab=0,armT=null;
+  function handBack(){try{return localStorage.getItem('hv_qs_keep')!=='1';}catch(_){return true;}}
+  function after(msg){toast(msg);$('#qr').classList.remove('on');$('#qb').classList.remove('on');return loadChat(false).then(function(){var m=$('#msgs');m.scrollTop=m.scrollHeight;loadList();});}
+  function drawQs(){
+    var c=st.ct||{},p=planFor(c),R=replies(c),hb=handBack();
+    var tiles=[['bot','Bot plans',I.qbot,'#e7f0ff','#2f5fb8'],['web','Websites',I.qweb,'#eaf6ef','#2c7a4b'],['vid','Demo video',I.qvid,'#fdeee6','#b5562a'],['pay','Ask to pay',I.qpay,'','']];
+    $('#qr').innerHTML='<h6>Send</h6><div class="qs-t">'+tiles.map(function(t){return '<button data-t="'+t[0]+'" class="'+(t[0]==='pay'?'hot':'')+'"><i style="'+(t[3]?'background:'+t[3]+';color:'+t[4]:'')+'">'+t[2]+'</i><span>'+t[1]+'</span></button>';}).join('')+'</div>'+
+      '<h6>Replies</h6><div class="qs-tb">'+STAGES.map(function(n,i){return '<button data-tab="'+i+'" class="'+(i===qtab?'on':'')+'">'+n+'</button>';}).join('')+'</div>'+
+      '<div class="qs-l">'+R.map(function(r,i){return r[0]!==qtab?'':'<button data-r="'+i+'"><b>'+e(r[1])+'</b><span>'+e(r[2].split('\n')[0])+'</span></button>';}).join('')+'</div>'+
+      '<div class="qs-sw'+(hb?' on':'')+'" id="qsw"><i></i>Hand the chat back to the bot after I send cards</div>';
+    [].forEach.call($('#qr').querySelectorAll('[data-tab]'),function(b){b.onclick=function(){qtab=+b.getAttribute('data-tab');drawQs();};});
+    [].forEach.call($('#qr').querySelectorAll('[data-r]'),function(b){b.onclick=function(){ta.value=R[+b.getAttribute('data-r')][2];grow();$('#qr').classList.remove('on');$('#qb').classList.remove('on');ta.focus();};});
+    $('#qsw').onclick=function(){try{localStorage.setItem('hv_qs_keep',hb?'1':'0');}catch(_){}drawQs();};
+    [].forEach.call($('#qr').querySelectorAll('[data-t]'),function(b){b.onclick=function(){var k=b.getAttribute('data-t');
+      if(k==='vid')return pickVideo(p);
+      if(k==='pay')return pickPay(p);
+      // Cards: the first tap arms the tile ("Tap again"), the second sends, so a slip of the thumb never sends cards to a customer.
+      if(!b.classList.contains('sure')){[].forEach.call($('#qr').querySelectorAll('.sure'),function(o){o.classList.remove('sure');o.lastChild.textContent=o.getAttribute('data-l');});b.setAttribute('data-l',b.lastChild.textContent);b.classList.add('sure');b.lastChild.textContent='Tap again to send';clearTimeout(armT);armT=setTimeout(function(){b.classList.remove('sure');b.lastChild.textContent=b.getAttribute('data-l');},4000);return;}
+      clearTimeout(armT);b.disabled=true;b.lastChild.textContent='Sending…';
+      api('chat/'+st.c+'/plans',{kind:k,keep:!handBack()}).then(function(){return after(k==='web'?'Website packages sent':'Bot plans sent');}).catch(function(x){toast(x.message,true);b.disabled=false;drawQs();});
+    };});
+  }
+  // A small chooser (our own, never the browser's): the demo videos, or the plan to charge for.
+  function chooser(title,sub,opts,sel,btn,go){
+    $('#qr').classList.remove('on');$('#qb').classList.remove('on');
+    var w=document.createElement('div');w.className='pk';document.body.appendChild(w);
+    function draw(){w.innerHTML='<div><h3>'+e(title)+'</h3><p>'+e(sub)+'</p>'+opts.map(function(o,i){return '<button class="o'+(i===sel?' on':'')+'" data-o="'+i+'">'+(o.img?'<img src="'+e(o.img)+'" alt="">':'')+'<div><b>'+e(o.name)+(o.mark?'<em>'+e(o.mark)+'</em>':'')+'</b><span>'+e(o.sub)+'</span></div></button>';}).join('')+'<div class="bt"><button data-x>Cancel</button><button class="p" data-go>'+e(btn)+'</button></div></div>';}
+    draw();
+    w.onclick=function(ev){if(ev.target===w){w.remove();return;}var b=ev.target.closest('button');if(!b)return;
+      if(b.hasAttribute('data-o')){sel=+b.getAttribute('data-o');draw();}
+      else if(b.hasAttribute('data-x'))w.remove();
+      else if(b.hasAttribute('data-go')){b.disabled=true;b.textContent='Sending…';go(opts[sel]).then(function(){w.remove();}).catch(function(x){toast(x.message,true);b.disabled=false;b.textContent=btn;});}
     };
-  });
+  }
+  function pickVideo(p){
+    var sel=0;HV.videos.forEach(function(v,i){if(p&&v.id===p.id)sel=i;});
+    chooser('Send a demo video','It arrives in their chat as a video they can play.',HV.videos.map(function(v){return {id:v.id,name:v.name,sub:v.sub,img:v.img,mark:p&&v.id===p.id?'Their plan':''};}),sel,'Send video',function(o){
+      return api('chat/'+st.c+'/demo',{plan:o.id}).then(function(){return after(o.name+' demo sent');});});
+  }
+  function pickPay(p){
+    var opts=HV.payable.map(function(x){return {id:x.id,name:x.name,sub:'$'+x.fee+(x.bot?' setup fee':' once-off')+(x.month?' · then $'+x.month+'/month once live':''),mark:p&&x.id===p.id?'Their plan':''};}),sel=0;
+    opts.forEach(function(o,i){if(p&&o.id===p.id)sel=i;});
+    chooser('Ask them to pay','We send the setup fee message, then the bot asks for their EcoCash number and collects the payment.',opts,sel,'Send payment request',function(o){
+      return api('chat/'+st.c+'/pay',{plan:o.id}).then(function(){return after('Payment request sent');});});
+  }
   function sendFile(){
     var fd=new FormData();fd.append('file',file);fd.append('caption',ta.value.trim());
     var x=new XMLHttpRequest();x.open('POST','/Ctrl/api/chat/'+st.c+'/file');x.setRequestHeader('X-Hv','1');
@@ -321,6 +404,26 @@ go(st.c,false);loadList();setInterval(loadList,7000);
 })();
 `;
 
+/** What the quick actions need to know about the plans: prices, what we need from the client, and the demo videos. Read from the bot's own plan list, so a price changed there changes here too. */
+function quickData() {
+  const usd = (n: number) => `$${n}`;
+  const plans: Record<string, unknown> = {};
+  const payable: unknown[] = [];
+  for (const [list, bot] of [[PLANS, true], [WEB_PLANS, false]] as const) {
+    for (const p of list) {
+      const fee = setupFee(p), month = monthlyOf(p);
+      plans[p.id] = { id: p.id, name: p.name, price: p.price, bot, fee, feeTxt: fee == null ? null : usd(fee), month, monthTxt: month == null ? null : usd(month) };
+      if (fee != null) payable.push({ id: p.id, name: p.name, bot, fee, month });
+    }
+  }
+  const needs: Record<string, string[]> = { web: WEB_NEEDS_LIST };
+  for (const p of PLANS) needs[p.id] = botNeeds(p.id);
+  for (const p of WEB_PLANS) needs[p.id] = WEB_NEEDS_LIST;
+  const videos = PLANS.filter((p) => EXAMPLES[p.id]).map((p) => ({ id: p.id, name: p.name, sub: p.short, img: `/bot-plans/card-${p.id}.jpg` }));
+  return { plans, payable, needs, videos, botFrom: PLANS[0].price, webFrom: WEB_PLANS[0].price };
+}
+
 export function inboxPage(user: AdminUser): string {
-  return page({ user, title: 'Inbox', active: '/Ctrl/inbox', bare: true, mainClass: 'inbox-main', body: '<div class="ib" id="ib"></div>', extraCss: CSS, script: SCRIPT });
+  const data = JSON.stringify(quickData()).replace(/</g, '\\u003c');
+  return page({ user, title: 'Inbox', active: '/Ctrl/inbox', bare: true, mainClass: 'inbox-main', body: '<div class="ib" id="ib"></div>', extraCss: CSS, script: `var HV=${data};\n` + SCRIPT });
 }

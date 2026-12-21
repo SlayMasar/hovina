@@ -266,7 +266,7 @@ export function suggestPlan(wants: string[]): PlanId {
 }
 
 /** Example videos, one per plan (Enterprise is "let's talk"). */
-const EXAMPLES: Partial<Record<PlanId, { file: string; caption: string }>> = {
+export const EXAMPLES: Partial<Record<PlanId, { file: string; caption: string }>> = {
   assistant: { file: 'assistant-demo.mp4', caption: 'A WhatsApp Assistant in action: smart replies answer the usual questions, customers browse the catalogue, and your team takes over in one shared inbox.' },
   sales: { file: 'sales-bot-demo.mp4', caption: "A Sales Bot in action: a customer browses, picks, pays with EcoCash, and the order lands on the owner's phone." },
   ai: { file: 'ai-bot-demo.mp4', caption: 'An AI Bot in action: it understands Shona and voice notes, answers from your price list, builds a quote and follows up by itself.' },
@@ -409,7 +409,7 @@ export function setupFee(p: { price: string }): number | null {
   const m = /^\$(\d+(?:\.\d+)?)/.exec(p.price);
   return m ? Number(m[1]) : null;
 }
-const monthlyOf = (p: { price: string }): number | null => {
+export const monthlyOf = (p: { price: string }): number | null => {
   const m = /\+\s*\$(\d+(?:\.\d+)?)\s*\/\s*month/.exec(p.price);
   return m ? Number(m[1]) : null;
 };
@@ -423,6 +423,13 @@ export function ecoNumber(text: string): string | null {
 }
 export const localNumber = (p: string) => '0' + p.replace(/^263/, '');
 
+/** What a website client must send us. */
+export const WEB_NEEDS_LIST = [
+  'Your business name, logo (if you have one) and photos',
+  'What to say: about, services, prices, contact details and where you are',
+  'Sites or colours you like for the look',
+  'Shop or bookings: your products or services with prices, and company details so customers can pay by EcoCash',
+];
 /** What a client must send us, by plan. The Assistant needs no EcoCash papers (customers do not pay inside the chat); Sales Bot and above do; the AI Bot also needs documents to learn from. */
 export function botNeeds(planId?: string | null): string[] {
   const ids = idsOf(planId);
@@ -444,11 +451,7 @@ const howBot = (planId?: string | null) =>
 const HOW_WEB =
   "Here's how it works 👇\n\n" +
   'We design and build your website, send you a preview link to look at on your phone, make your changes, then put it online with free hosting.\n\n' +
-  '*What we need from you:*\n' +
-  '• Your business name, logo (if you have one) and photos\n' +
-  '• What to say: about, services, prices, contact details and where you are\n' +
-  '• Sites or colours you like for the look\n' +
-  "• Shop or bookings: your products or services with prices, and company details so customers can pay by EcoCash\n\n" +
+  '*What we need from you:*\n' + WEB_NEEDS_LIST.map((n) => `• ${n}`).join('\n') + '\n\n' +
   'We do the build ✅';
 
 function askNumber(p: AnyPlan, fee: number, again = false, intro = '', monthly = false): Reply[] {
@@ -460,7 +463,7 @@ function askNumber(p: AnyPlan, fee: number, again = false, intro = '', monthly =
   return [{ type: 'text', body: intro + head }];
 }
 
-function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
+export function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Decision {
   const patch = { intake_chosen: p.id, intake_step: 'pay_number', intake_at: now, pay_plan: p.id, pay_amount: fee, pay_phone: null, pay_ref: null, pay_poll: null, pay_at: null, pay_nudged: null, pay_kind: null };
   return {
     replies: askNumber(p, fee, false, `Great choice! 🙌 You picked the *${p.name}*.\n\n`),

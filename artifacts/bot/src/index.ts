@@ -1,7 +1,7 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
-import { BOT_JOBS, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Decision, type Incoming } from './logic.ts';
+import { BOT_JOBS, EXAMPLES, planOf, setupFee, startPay, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Decision, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { askBrain, brainDecision, brainTurn } from './brain.ts';
 import { catalogCsv } from './catalog.ts';
@@ -831,7 +831,7 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     await patchContact(env, phone, { ...teamReplied(now()), unread: 0 });
     return json({ ok: true });
   }
-  const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string; kind?: string };
+  const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string; kind?: string; keep?: boolean; plan?: string };
   if (m[2] === '/plans') {
     // The "send plans" buttons in the chat: the swipeable cards of the bot plans or of the website packages, sent as the team.
     const lastIn = await env.DB.prepare('SELECT last_in_at FROM contacts WHERE phone = ?').bind(phone).first<{ last_in_at: number }>();
@@ -839,8 +839,32 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     const web = body.kind === 'web';
     await deliver(env, phone, { type: 'text', body: web ? 'Here are our website packages 👇' : 'Here are our bot plans 👇' }, 'team');
     await deliver(env, phone, plansCarousel(web), 'team');
-    // The bot takes the chat back so the cards' buttons (Pay with EcoCash / Talk to a consultant) work, and keeps their place in the plans.
+    // The bot takes the chat back and keeps their place in the plans (unless the team keeps the chat: the cards' "Pay with EcoCash" still works then).
+    if (body.keep) {
+      await patchContact(env, phone, { ...teamReplied(now()), lead: 1, interest: c.interest && c.interest !== 'other' ? c.interest : web ? 'website' : 'bot', source: c.source ?? `chat: ${web ? 'website' : 'bot'}`, unread: 0 });
+      return json({ ok: true });
+    }
     await patchContact(env, phone, { mode: 'bot', human_until: 0, last_human_at: now(), intake_step: web ? 'web_plans' : 'plans', intake_at: now(), lead: 1, interest: c.interest && c.interest !== 'other' ? c.interest : web ? 'website' : 'bot', source: c.source ?? `chat: ${web ? 'website' : 'bot'}`, unread: 0 });
+    return json({ ok: true });
+  }
+  if (m[2] === '/demo' || m[2] === '/pay') {
+    const lastIn = await env.DB.prepare('SELECT last_in_at FROM contacts WHERE phone = ?').bind(phone).first<{ last_in_at: number }>();
+    if (now() - (lastIn?.last_in_at ?? 0) > 24 * 3600_000) return json({ error: "WhatsApp only allows replies within 24 hours of the customer's last message." }, 409);
+    const p = planOf(body.plan);
+    if (m[2] === '/demo') {
+      // A demo video, sent as a real video in their chat (the same one the bot sends).
+      const ex = p ? EXAMPLES[p.id as keyof typeof EXAMPLES] : undefined;
+      if (!ex) return json({ error: 'No demo video for that plan' }, 400);
+      await deliver(env, phone, { type: 'video', link: `https://hovina.co.zw/bot-plans/${ex.file}`, caption: ex.caption }, 'team');
+      await patchContact(env, phone, { ...teamReplied(now()), unread: 0 });
+      return json({ ok: true });
+    }
+    // "Ask to pay": the setup-fee message for the plan, then the bot takes the chat to collect their EcoCash number and the payment.
+    const fee = p ? setupFee(p) : null;
+    if (!p || fee == null) return json({ error: 'That plan has no fixed price. Quote it in the chat instead.' }, 400);
+    const d = startPay(c, now(), p, fee);
+    for (const r of d.replies) await deliver(env, phone, r, 'team');
+    await patchContact(env, phone, { ...d.patch, mode: 'bot', human_until: 0, last_human_at: now(), lead: 1, unread: 0 });
     return json({ ok: true });
   }
   if (m[2] === '/send') {
