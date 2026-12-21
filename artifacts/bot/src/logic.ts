@@ -45,7 +45,8 @@ export interface Contact {
   blocked?: number;
   last_dir?: string | null;     // who wrote last: 'in' (them) or 'out' (us)
   last_in_at?: number | null;   // their last message (WhatsApp's 24-hour window runs from it)
-  brain_notes?: string | null;  // the brain's notes card about this customer (JSON: business, need, plan, worries)
+  brain_notes?: string | null;
+  pinned_at?: number | null;      // pinned to the top of the inbox list  // the brain's notes card about this customer (JSON: business, need, plan, worries)
 }
 
 export interface Incoming {

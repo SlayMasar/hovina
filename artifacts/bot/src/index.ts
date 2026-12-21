@@ -803,7 +803,7 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     // "Needs reply": handed to the team, and nobody from the team has answered the customer's latest message yet.
     const needs = `status = 'open' AND mode = 'human' AND last_human_at < last_in_at`;
     const where = f === 'leads' ? 'lead = 1' : f === 'all' ? '1 = 1' : needs;
-    const rows = await env.DB.prepare(`SELECT phone, name, mode, human_until, lead, interest, source, status, unread, last_at, last_dir, last_text FROM contacts WHERE ${where} ORDER BY last_at DESC LIMIT 200`).all();
+    const rows = await env.DB.prepare(`SELECT phone, name, mode, human_until, lead, interest, source, status, unread, last_at, last_dir, last_text, pinned_at FROM contacts WHERE ${where} ORDER BY (pinned_at IS NULL), pinned_at DESC, last_at DESC LIMIT 200`).all();
     const counts = await env.DB.prepare(`SELECT
       SUM(CASE WHEN status = 'open' AND mode = 'human' AND last_human_at < last_in_at THEN 1 ELSE 0 END) AS needs,
       SUM(lead) AS leads, COUNT(*) AS total FROM contacts`).first();
@@ -899,6 +899,8 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
   else if (body.mode === 'human') await patchContact(env, phone, { mode: 'human', handover_at: now(), human_until: now() + 24 * 3600_000, ack_sent: 1, last_human_at: now() });
   else if (body.mode === 'done') await patchContact(env, phone, { status: 'done', mode: 'bot', human_until: 0, unread: 0 });
   else if (body.mode === 'open') await patchContact(env, phone, { status: 'open' });
+  else if (body.mode === 'pin') await patchContact(env, phone, { pinned_at: now() });
+  else if (body.mode === 'unpin') await patchContact(env, phone, { pinned_at: null });
   else return json({ error: 'Unknown mode' }, 400);
   return json({ ok: true });
 }

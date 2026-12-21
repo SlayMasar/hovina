@@ -80,6 +80,7 @@ main.inbox-main{padding:22px 26px}
 .rmx button{font:600 13px 'DM Sans';border:1px solid var(--line);background:var(--white);color:#a23b2a;border-radius:16px;padding:7px 13px;cursor:pointer;box-shadow:0 2px 8px rgba(10,42,47,.1);min-height:36px}
 .rmx button.sure{background:#a23b2a;color:#fff;border-color:#a23b2a}
 .rmx small{align-self:center;font-size:12px;color:var(--mute)}
+.r .pin{font-size:12px;margin-right:4px}
 .b{max-width:min(78%,560px);padding:6px 9px 7px 10px;border-radius:12px;font:400 15px/1.42 'DM Sans';white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px .5px rgba(11,20,26,.13);margin-top:2px}
 .b.in{align-self:flex-start;background:#fff;border-top-left-radius:4px}
 .b.out{align-self:flex-end;border-top-right-radius:4px}
@@ -260,7 +261,7 @@ function loadList(){return api('chats?f='+st.f).then(function(j){st.rows=j.rows|
 function drawList(){
   var rows=st.rows.filter(function(r){return !st.q||(nameOf(r)+' '+r.phone+' '+(r.last_text||'')).toLowerCase().indexOf(st.q)>=0;});
   $('#rows').innerHTML=rows.length?rows.map(function(r){var you=r.mode==='human'&&r.human_until>st.now;
-    return '<a class="r'+(r.phone===st.c?' on':'')+(r.unread?' unread':'')+'" href="/Ctrl/inbox?c='+r.phone+'" data-c="'+r.phone+'">'+av(r)+'<div class="mid"><div class="top"><div class="nm">'+e(nameOf(r))+'</div><div class="tm">'+(r.last_at?when(r.last_at):'')+'</div></div>'+
+    return '<a class="r'+(r.phone===st.c?' on':'')+(r.unread?' unread':'')+'" href="/Ctrl/inbox?c='+r.phone+'" data-c="'+r.phone+'">'+av(r)+'<div class="mid"><div class="top"><div class="nm">'+(r.pinned_at?'<span class="pin" title="Pinned">📌</span>':'')+e(nameOf(r))+'</div><div class="tm">'+(r.last_at?when(r.last_at):'')+'</div></div>'+
     '<div class="bot"><div class="tx">'+(r.last_dir==='out'?'↪ ':'')+e((r.last_text||'').replace(/\n\[[^\]]*\]$/,''))+'</div>'+(r.lead?'<span class="tag">Lead</span>':'')+(r.status==='done'?'<span class="tag done">Done</span>':you?'<span class="tag you">You</span>':'')+(r.unread?'<span class="cnt">'+r.unread+'</span>':'')+'</div></div></a>';}).join('')
    :'<div class="empty">'+(st.q?'<b>No matches</b>Try another name or number.':st.f==='needs'?'<b>All caught up 🎉</b>Nobody is waiting for a reply right now.':'<b>Nothing here yet</b>New WhatsApp chats show up here.')+'</div>';
   [].forEach.call($('#rows').querySelectorAll('a.r'),function(a){a.onclick=function(ev){if(ev.metaKey||ev.ctrlKey)return;ev.preventDefault();go(a.getAttribute('data-c'));};});
@@ -276,13 +277,14 @@ function openChat(){
 }
 var hkey='';
 function header(c){
-  var k=JSON.stringify([c.phone,c.name,c.mode,c.human_until,c.status,c.lead,c.interest,c.source,c.intake_business,c.intake_wants,c.intake_step,c.intake_plan,c.intake_chosen]);if(k===hkey&&$('#cmenu'))return;hkey=k;
+  var k=JSON.stringify([c.phone,c.name,c.mode,c.human_until,c.status,c.lead,c.interest,c.source,c.intake_business,c.intake_wants,c.intake_step,c.intake_plan,c.intake_chosen,c.pinned_at]);if(k===hkey&&$('#cmenu'))return;hkey=k;
   var you=c.mode==='human'&&c.human_until>st.now,sub=['+'+c.phone];if(c.lead)sub.push('Lead'+(c.interest&&c.interest!=='other'?' · '+c.interest:''));if(c.source)sub.push(c.source);
   $('#ch').innerHTML='<button class="icon-btn back" id="back" title="Back">'+I.back+'</button>'+av(c)+'<div class="who"><b>'+e(nameOf(c))+'</b><span>'+e(sub.join(' · '))+'</span></div>'+
    '<button class="mode'+(you?' h':'')+'" id="mode" title="'+(you?'Hand back to the bot':'Take over from the bot')+'"><i></i><span class="full">'+(you?'You’re on it':'Bot answering')+'</span><span class="short">'+(you?'You':'Bot')+'</span></button>'+
    '<div class="menu-wrap"><button class="icon-btn" id="more" title="More">'+I.dots+'</button><div class="menu" id="cmenu">'+
    (you?'<button data-m="bot">🤖&nbsp; Hand back to the bot</button>':'<button data-m="human">🙋&nbsp; Take over from the bot</button>')+
    (c.status==='done'?'<button data-m="open">↺&nbsp; Reopen</button>':'<button data-m="done">✓&nbsp; Mark as done</button>')+
+   (c.pinned_at?'<button data-m="unpin">📌&nbsp; Unpin from top</button>':'<button data-m="pin">📌&nbsp; Pin to top</button>')+
    '<hr><a href="https://wa.me/'+e(c.phone)+'" target="_blank" rel="noopener">💬&nbsp; Open in WhatsApp</a><button data-copy="+'+e(c.phone)+'">📋&nbsp; Copy number</button></div></div>';
   $('#back').onclick=function(){go(null);};
   $('#mode').onclick=function(){setMode(you?'bot':'human');};
@@ -300,7 +302,7 @@ function header(c){
     $('#bh').onclick=function(){var br=$('#brief'),now=br.classList.toggle('shut');try{localStorage.setItem('hv_brief_open',now?'0':'1');}catch(_){}};}
 }
 document.addEventListener('click',function(){var m=$('#cmenu');if(m)m.classList.remove('on');var q=$('#qr');if(q)q.classList.remove('on');var qb=$('.qb');if(qb)qb.classList.remove('on');});
-function setMode(m){api('chat/'+st.c+'/mode',{mode:m}).then(function(){toast({bot:'The bot is answering again',human:'You’re on it: the bot stays quiet',done:'Marked as done',open:'Reopened'}[m]);loadChat(false);loadList();}).catch(function(x){toast(x.message,true);});}
+function setMode(m){api('chat/'+st.c+'/mode',{mode:m}).then(function(){toast({bot:'The bot is answering again',human:'You’re on it: the bot stays quiet',done:'Marked as done',open:'Reopened',pin:'Pinned to the top',unpin:'Unpinned'}[m]);loadChat(false);loadList();}).catch(function(x){toast(x.message,true);});}
 // Tap a message to remove it from this inbox (the customer keeps it on their phone: WhatsApp has no "delete for everyone" for businesses).
 document.addEventListener('click',function(ev){
   var msgs=$('#msgs');if(!msgs||!msgs.contains(ev.target))return;
