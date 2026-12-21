@@ -40,6 +40,12 @@ eq('show_both: bot cards then website cards', d.replies.map((r) => r.type === 'c
 eq('show_both after the bot cards: only the website cards', brainDecision(fresh(), ans({ reply: 'And websites', action: 'show_both' }), T0, { web: false, bots: true })!.replies.map((r) => r.type === 'carousel' ? (/website/.test(r.body) ? 'web cards' : 'bot cards') : r.type), ['text', 'web cards']);
 d = brainDecision(fresh(), ans({ reply: 'Great choice', action: 'show_plan', plan: 'sales' }), T0, none)!;
 eq('show_plan: text + the plan card with Pay', [d.replies.map((r) => r.type), d.patch.intake_chosen, JSON.stringify(d.replies[1]).includes('choose_sales')], [['text', 'card'], 'sales', true]);
+d = brainDecision(fresh({ intake_chosen: 'assistant' }), ans({ reply: '', action: 'start_pay', plan: '' }), T0, none)!;
+eq('start_pay: the fee and the EcoCash number question for the plan they chose', [d.patch.intake_step, d.patch.pay_plan, d.patch.pay_amount, d.replies[0].type === 'text' && /EcoCash number/.test(d.replies[0].body)], ['pay_number', 'assistant', 100, true]);
+d = brainDecision(fresh(), ans({ reply: '', action: 'start_pay', plan: 'sales' }), T0, none)!;
+eq('start_pay: the plan they named', [d.patch.pay_plan, d.patch.pay_amount], ['sales', 200]);
+d = brainDecision(fresh(), ans({ reply: 'Which plan would you like?', action: 'start_pay', plan: '' }), T0, none)!;
+eq('start_pay with no plan known: the plan cards, no payment', [d.patch.intake_step, d.patch.pay_plan, d.replies.length], ['plans', undefined, 2]);
 d = brainDecision(fresh(), ans({ reply: 'Our team will call you', action: 'call_team', team_note: 'wants a call' }), T0, none)!;
 eq('call_team: handover, alert with the note', [d.replies.length, d.patch.mode, d.alert, d.summary?.includes('wants a call')], [1, 'human', 'new lead', true]);
 const waiting = fresh({ lead: 1, mode: 'human', handover_at: T0 - 60_000, human_until: T0 + 24 * HOUR });
