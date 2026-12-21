@@ -66,6 +66,10 @@ main.inbox-main{padding:22px 26px}
 .strip{display:flex;align-items:center;gap:8px;justify-content:center;padding:7px 12px;background:#fbf1de;color:#6b4a1e;font:500 12.5px 'DM Sans';border-bottom:1px solid #f0dfbf;text-align:center}
 .brief{background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px;font-size:13.5px;display:grid;gap:5px}
 .brief b{font:700 12px 'DM Mono',monospace;letter-spacing:.6px;text-transform:uppercase;color:var(--bronze)}
+.brief .bh{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:0;text-align:left;cursor:pointer;color:var(--ink);min-height:28px}
+.brief .bh small{flex:1;min-width:0;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brief .bh i{font-style:normal;font-size:12px;color:var(--bronze);transition:transform .15s;flex:none;margin-left:auto}
+.brief.shut{padding-block:7px}.brief.shut>div{display:none}.brief:not(.shut) .bh small{display:none}.brief:not(.shut) .bh i{transform:rotate(180deg)}
 .brief div{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;line-height:1.4}
 .brief span{font:600 11px 'DM Mono',monospace;letter-spacing:.5px;text-transform:uppercase;color:var(--mute);min-width:64px}
 .brief em{font-style:normal;font-weight:600;font-size:12.5px;background:#f3e3c7;color:#7a4f22;border-radius:6px;padding:2px 8px}
@@ -285,7 +289,11 @@ function header(c){
   if(you)$('#hb').onclick=function(){setMode('bot');};
   var PLAN_NAMES={assistant:'WhatsApp Assistant',sales:'Sales Bot',ai:'AI Bot',enterprise:'Enterprise Bot',web_landing:'Landing Page',web_business:'Business Website',web_shop:'E-commerce Website',web_app:'Web Application'};
   var wants=[];try{wants=JSON.parse(c.intake_wants||'[]');}catch(_){}
-  if(c.intake_business||wants.length||c.intake_step){$('#strip').insertAdjacentHTML('beforeend','<div class="brief"><b>'+(c.interest==='website'?'🌐 Website brief':'🤖 Bot brief')+(c.intake_step?' · answering now…':'')+'</b>'+(c.intake_business?'<div><span>Business</span>'+e(c.intake_business)+'</div>':'')+(wants.length?'<div><span>Wants</span>'+wants.map(function(w){return '<em>'+e(w)+'</em>';}).join('')+'</div>':'')+(c.intake_chosen||c.intake_plan?'<div><span>'+(c.intake_chosen?'Chose':'Suggested')+'</span><em>'+e(PLAN_NAMES[c.intake_chosen||c.intake_plan]||'')+'</em></div>':'')+'</div>');}
+  // The brief folds to one line (tap to open or close it); the choice is remembered on this device.
+  var shut=true;try{shut=localStorage.getItem('hv_brief_open')!=='1';}catch(_){}
+  var pn=PLAN_NAMES[c.intake_chosen||c.intake_plan]||'',sum=[c.intake_business||'',pn?(c.intake_chosen?'Chose ':'Suggested ')+pn:''].filter(Boolean).join(' · ');
+  if(c.intake_business||wants.length||c.intake_step){$('#strip').insertAdjacentHTML('beforeend','<div class="brief'+(shut?' shut':'')+'" id="brief"><button class="bh" id="bh"><b>'+(c.interest==='website'?'🌐 Website brief':'🤖 Bot brief')+(c.intake_step?' · answering now…':'')+'</b><small>'+e(sum)+'</small><i>▾</i></button>'+(c.intake_business?'<div><span>Business</span>'+e(c.intake_business)+'</div>':'')+(wants.length?'<div><span>Wants</span>'+wants.map(function(w){return '<em>'+e(w)+'</em>';}).join('')+'</div>':'')+(c.intake_chosen||c.intake_plan?'<div><span>'+(c.intake_chosen?'Chose':'Suggested')+'</span><em>'+e(PLAN_NAMES[c.intake_chosen||c.intake_plan]||'')+'</em></div>':'')+'</div>');
+    $('#bh').onclick=function(){var br=$('#brief'),now=br.classList.toggle('shut');try{localStorage.setItem('hv_brief_open',now?'0':'1');}catch(_){}};}
 }
 document.addEventListener('click',function(){var m=$('#cmenu');if(m)m.classList.remove('on');var q=$('#qr');if(q)q.classList.remove('on');var qb=$('.qb');if(qb)qb.classList.remove('on');});
 function setMode(m){api('chat/'+st.c+'/mode',{mode:m}).then(function(){toast({bot:'The bot is answering again',human:'You’re on it: the bot stays quiet',done:'Marked as done',open:'Reopened'}[m]);loadChat(false);loadList();}).catch(function(x){toast(x.message,true);});}
