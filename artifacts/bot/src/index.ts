@@ -1,7 +1,7 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
-import { BOT_JOBS, EXAMPLES, planOf, setupFee, startPay, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Decision, type Incoming } from './logic.ts';
+import { BOT_JOBS, stalePay, EXAMPLES, planOf, setupFee, startPay, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Decision, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { askBrain, brainDecision, brainTurn } from './brain.ts';
 import { catalogCsv } from './catalog.ts';
@@ -197,6 +197,11 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
     }
   }
   const incoming: Incoming = { kind: d.kind, text: d.text, buttonId: d.buttonId, referral: m.referral ?? null, flow: d.flow ?? null, order: d.order ?? null };
+  if (stalePay(c, incoming, t)) {
+    const gone = { intake_step: null, intake_at: t };
+    await patchContact(env, phone, gone);
+    Object.assign(c, gone);
+  }
   // An ordinary text message: the brain reads the whole chat and decides (cards, prices and payments still come from the code).
   let decision: Decision | null = null;
   if (brainTurn(c, incoming, t, env)) {

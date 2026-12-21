@@ -473,6 +473,12 @@ export function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Deci
 }
 
 const PAY_ESCAPE = /^(?:home|menu|cancel|back|stop|exit|no|nope|never ?mind|leave it|not now|later)[.!?\s]*$/;
+/** A payment they started and never finished: after an hour it no longer holds the chat (the next message is answered as usual, with no push for the EcoCash number). */
+export const PAY_STALE = 60 * 60_000;
+export function stalePay(c: Contact, m: Incoming, now: number): boolean {
+  return c.intake_step === 'pay_number' && now - (c.intake_at ?? 0) > PAY_STALE && !(m.kind === 'text' && ecoNumber(m.text ?? '')) && m.buttonId !== 'pay_change';
+}
+
 /** The pay_number / pay_wait steps. A question (or a request for a person) goes to the team, as everywhere else. */
 function payStep(c: Contact, m: Incoming, now: number): Decision | null {
   const monthly = c.pay_kind === 'monthly';
@@ -496,8 +502,9 @@ function payStep(c: Contact, m: Incoming, now: number): Decision | null {
   if (PAY_ESCAPE.test(norm(m.text ?? ''))) return { replies: [{ type: 'text', body: 'No problem 👍 Nothing was charged. Tap *Pay with EcoCash* on a plan any time, or type *BOT* to start again.' }], patch: { intake_step: 'plans', intake_at: now }, why: 'pay: cancelled' };
   const words = (m.text ?? '').trim().split(/\s+/).length;
   if ((m.text ?? '').includes('?') || words >= 3) return { ...finishIntake(c, now), askAi: true, step: { advance: null } };     // a question, not a number: the AI may answer and keep their place
-  if (GREETING.test(norm(m.text ?? ''))) return { replies: askNumber(p, fee, true), patch: { intake_at: now }, askAi: true, step: { advance: null }, why: 'pay: not a number' };
-  return { replies: askNumber(p, fee, true), patch: { intake_at: now }, why: 'pay: not a number' };
+  // Only a try at a number ("077 12") gets "that doesn't look like an EcoCash number". "Hi", "ok" and the like are answered by the AI, with no push for the number.
+  if (/\d/.test(m.text ?? '')) return { replies: askNumber(p, fee, true), patch: { intake_at: now }, why: 'pay: not a number' };
+  return { ...finishIntake(c, now), askAi: true, step: { advance: null } };
 }
 
 /** After the money arrives: thank them and hand the chat to the team (the build itself is done by hand). */
@@ -638,7 +645,7 @@ export function pendingQuestion(c: Contact, now: number): string | null {
     case 'web_business': return 'what kind of business the website is for';
     case 'web_needs': return 'what the website should mainly do (the bot sent a list to choose from)';
     case 'web_plans': return 'for them to pick a website package from the cards the bot sent (tap "Pay with EcoCash") or tap "Talk to a consultant"';
-    case 'pay_number': return `their EcoCash number, so we can send the payment request for the ${pay?.name ?? 'plan'} setup fee (${usd(c.pay_amount ?? 0)}) to their phone`;
+    case 'pay_number': return `nothing urgent: they tapped "Pay with EcoCash" for the ${pay?.name ?? 'plan'} (${usd(c.pay_amount ?? 0)} setup fee). Answer what they said. Only if they bring up paying, remind them to reply with their EcoCash number; never push them to pay`;
     case 'pay_wait': return 'for them to approve the EcoCash payment request on their phone';
   }
   return null;
@@ -1122,8 +1129,7 @@ export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallbac
   // (The AI is told what we are waiting for and brings them back to it in its own words, so no fixed nudge is added, except the number we need to charge.)
   const mid = c.intake_step && (IN_FLOW.includes(c.intake_step) || fallback.step) && ai.intent !== 'human';
   if (mid) {
-    const nudge = c.intake_step === 'pay_number' && !/eco ?cash number/i.test(ai.reply) ? "\n\nSend your EcoCash number when you're ready, or type *cancel*." : '';
-    return { replies: [{ type: 'text', body: ai.reply + nudge }], patch: { intake_at: now }, alert: inHumanMode(c, now) ? 'waiting' : undefined, why: 'ai: question mid-flow' };
+    return { replies: [{ type: 'text', body: ai.reply }], patch: { intake_at: now }, alert: inHumanMode(c, now) ? 'waiting' : undefined, why: 'ai: question mid-flow' };
   }
   const waiting = inHumanMode(c, now);
   if (ai.intent === 'info') {
