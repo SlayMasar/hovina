@@ -669,6 +669,13 @@ function intake(c: Contact, m: Incoming, t: string, now: number): Decision | nul
         patch: { intake_at: now }, why: 'plans: example',
       };
     }
+    if (m.kind === 'text' && t.length <= 40) {
+      const word = c.intake_step === 'web_plans'
+        ? ([[/\blanding\b/, 'web_landing'], [/\bbusiness\b/, 'web_business'], [/\b(?:shop|e-?commerce|store)\b/, 'web_shop']] as const)
+        : ([[/\bassistant\b/, 'assistant'], [/\bsales\b/, 'sales'], [/\bai\b/, 'ai'], [/\benterprise\b/, 'enterprise']] as const);
+      const named = planOf(word.find(([re]) => re.test(t))?.[1]);
+      if (named) return { replies: [planCard(named)], patch: { intake_at: now }, why: `plans: typed ${named.id}` };
+    }
     const chosen = planOf(id.replace(/^choose_/, ''));
     if (id.startsWith('choose_') && chosen) {
       const fee = setupFee(chosen);
@@ -825,7 +832,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   // "Text BOT" (the bots ad), the WhatsApp-bot ad link, or "Get a quote" on a bot answer: two questions first.
   const running = intake(c, m, t, now);
   if (running) return running;
-  const botLead = BOT_TRIGGER.test(t) || /^hi hovina,? i'?d like (a )?whatsapp bot/.test(t) || m.buttonId === 'start_bot' || (m.referral && interestOf(norm(`${m.referral.headline ?? ''} ${m.referral.body ?? ''} ${t}`)) === 'bot');
+  const botLead = BOT_TRIGGER.test(t) || /^hi hovina,? i'?d like (a )?whatsapp bot/.test(t) || m.buttonId === 'start_bot' || (m.referral && (!chattedRecently(c, now) || c.interest === 'bot') && interestOf(norm(`${m.referral.headline ?? ''} ${m.referral.body ?? ''} ${t}`)) === 'bot');
   if (botLead) {
     const source = m.referral ? `ad: ${m.referral.headline || 'Facebook/Instagram'}` : BOT_TRIGGER.test(t) ? 'ad: Text BOT' : m.buttonId === 'start_bot' ? 'chat: bot' : 'link: bot';
     return startIntake(c, now, source);
@@ -834,10 +841,12 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   // 2. Came from a Click-to-WhatsApp ad, or one of our ad links ("Hi Hovina, I'd like a website").
   const lead = LEAD_PHRASE.exec(t);
   // A bot advert and just a hello ("Hey", "Send"): the bot starts its own questions, instead of passing the chat to a person who is not there yet.
-  if (m.referral && m.kind === 'text' && BOT_AD.test(norm(`${m.referral.headline ?? ''} ${m.referral.body ?? ''}`)) && (!t || GREETING.test(t))) {
+  if (m.referral && !chattedRecently(c, now) && m.kind === 'text' && BOT_AD.test(norm(`${m.referral.headline ?? ''} ${m.referral.body ?? ''}`)) && (!t || GREETING.test(t))) {
     return startIntake(c, now, `ad: ${m.referral.headline || m.referral.source_url || 'Facebook/Instagram'}`);
   }
-  if (m.referral || lead) {
+  // (not for a price question: that gets the prices below; not again for someone we already greeted, whose messages may carry the ad's referral too)
+  const priceAsk = m.kind === 'text' && PRICE_Q.test(t) && t.length <= 90 && !STATUS_Q.test(t);
+  if (((m.referral && !chattedRecently(c, now)) || lead) && !priceAsk) {
     const interest = interestOf(lead ? lead[2] : norm(`${m.referral?.headline ?? ''} ${m.referral?.body ?? ''} ${t}`)) ?? 'other';
     const source = m.referral ? `ad: ${m.referral.headline || m.referral.source_url || 'Facebook/Instagram'}` : `link: ${interest}`;
     const what = { website: 'a website', bot: 'a WhatsApp bot', app: 'a web app or system', video: 'a video', other: 'your project' }[interest] ?? 'your project';
@@ -878,7 +887,7 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
     const more = k.buttons ? '' : '\n\nTell us about your business and what you need, and someone from the team will take it from there 🙌';
     return {
       replies: [k.buttons ? { type: 'buttons', body: k.body, buttons: k.buttons } : { type: 'text', body: k.body + more }],
-      patch: { ...(k.interest ? { lead: 1, interest: c.interest ?? k.interest, source: c.source ?? 'chat' } : {}), welcomed_at: now, ...(inHumanMode(c, now) ? {} : { mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1 }) },
+      patch: { ...(k.interest ? { lead: 1, interest: c.interest ?? k.interest, source: c.source ?? (m.referral ? `ad: ${m.referral.headline || 'Facebook/Instagram'}` : 'chat') } : {}), welcomed_at: now, ...(inHumanMode(c, now) ? {} : { mode: 'human', handover_at: now, human_until: now + LEAD_HOURS * HOUR, ack_sent: 1 }) },
       alert: newLead ? 'new lead' : 'waiting',
       why: `info: ${k.interest || 'contact'}`,
     };
