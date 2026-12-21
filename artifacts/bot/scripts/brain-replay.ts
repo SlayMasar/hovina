@@ -36,6 +36,12 @@ const CASES: Case[] = [
     checks: [step(0, (d) => !/\$50\b(?!\s*\/\s*month)/.test(replies(d)), 'no made-up price')] },
   { name: 'How long does it take', lines: [['10:00', 'How long does it take to build a sales bot?']],
     checks: [step(0, (d) => !/\b\d+\s*(days?|weeks?)\b/i.test(replies(d)), 'no invented timeline')] },
+  { name: 'Ready to pay after the cards', lines: [['10:00', 'How much is a bot?'], ['10:02', 'Ok I want the WhatsApp Assistant, how do I pay?']],
+    checks: [step(0, (d) => d.patch.intake_step !== 'pay_number', 'no payment on a price question'), step(1, (d) => d.patch.intake_step === 'pay_number' && d.patch.pay_plan === 'assistant', 'asks for the EcoCash number for the Assistant')] },
+  { name: 'Lets go ahead (Shona-ish)', lines: [['10:00', 'I sell clothes, what bot fits me?'], ['10:03', 'Sales bot iyoyo ndoda kubhadhara manje']],
+    checks: [step(0, (d) => d.patch.intake_step !== 'pay_number', 'no payment yet'), step(1, (d) => d.patch.intake_step === 'pay_number' && d.patch.pay_plan === 'sales', 'asks for the EcoCash number for the Sales Bot')] },
+  { name: 'Hi and maybe later: no payment', lines: [['10:00', 'Hi'], ['10:01', 'How much is the AI bot?'], ['10:03', 'Nice, maybe later']],
+    checks: [(log) => (log.some((x) => x.d.patch.intake_step === 'pay_number') ? 'asked for a number without being asked' : null)] },
   { name: 'Shona price question', lines: [['10:00', 'Bot yenyu inoita marii?']],
     checks: [step(0, (d) => cards(d, 'bots') || /\$100/.test(replies(d)), 'bot prices')] },
 ];
