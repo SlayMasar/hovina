@@ -809,7 +809,7 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
       SUM(lead) AS leads, COUNT(*) AS total FROM contacts`).first();
     return json({ rows: rows.results, counts, now: now() });
   }
-  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode|\/file|\/plans)?$/.exec(p);
+  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode|\/file|\/plans|\/demo|\/pay)?$/.exec(p);
   if (!m) return json({ error: 'Not found' }, 404);
   const phone = m[1];
   const c = await getContact(env, phone);
