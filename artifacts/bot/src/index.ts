@@ -1,7 +1,7 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
-import { BOT_JOBS, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
+import { BOT_JOBS, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
 import { catalogCsv } from './catalog.ts';
 import { HELP, SOON, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
@@ -38,6 +38,7 @@ export default {
   async scheduled(_event: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(sweepPayments(env).catch((e) => console.error('payment sweep', e)));
     ctx.waitUntil(sweepSubscriptions(env).catch((e) => console.error('subscription sweep', e)));
+    ctx.waitUntil(sweepIntakeNudges(env).catch((e) => console.error('intake nudge sweep', e)));
   },
 };
 
@@ -289,6 +290,18 @@ async function sweepPayments(env: Env): Promise<void> {
     if (!claim.meta?.changes) continue;
     const c = await getContact(env, r.phone);
     if (c) await notifyOwners(env, r.phone, nudgeAlert(c, `${SITE}/Ctrl/inbox?c=${r.phone}`));
+  }
+}
+
+/** "Still there?": once, to people who sent BOT and never answered the business question (rules in intakeNudgeDue). */
+async function sweepIntakeNudges(env: Env): Promise<void> {
+  const t = now();
+  const rows = await env.DB.prepare(`SELECT * FROM contacts WHERE intake_step = 'business' AND intake_nudged IS NULL AND intake_at <= ? AND intake_at > ? LIMIT 20`).bind(t - 3 * 3600_000, t - 24 * 3600_000).all<Contact>();
+  for (const c of rows.results) {
+    if (!intakeNudgeDue(c, t)) continue;
+    const claim = await env.DB.prepare(`UPDATE contacts SET intake_nudged = ?, intake_at = ? WHERE phone = ? AND intake_nudged IS NULL AND intake_step = 'business'`).bind(t, t, c.phone).run();
+    if (!claim.meta?.changes) continue;
+    await deliver(env, c.phone, { type: 'text', body: INTAKE_NUDGE });
   }
 }
 
