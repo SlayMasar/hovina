@@ -809,7 +809,7 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
       SUM(lead) AS leads, COUNT(*) AS total FROM contacts`).first();
     return json({ rows: rows.results, counts, now: now() });
   }
-  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode|\/file|\/plans|\/demo|\/pay)?$/.exec(p);
+  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode|\/file|\/plans|\/demo|\/pay|\/remove)?$/.exec(p);
   if (!m) return json({ error: 'Not found' }, 404);
   const phone = m[1];
   const c = await getContact(env, phone);
@@ -836,7 +836,17 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     await patchContact(env, phone, { ...teamReplied(now()), unread: 0 });
     return json({ ok: true });
   }
-  const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string; kind?: string; keep?: boolean; plan?: string };
+  const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string; kind?: string; keep?: boolean; plan?: string; id?: number };
+  if (m[2] === '/remove') {
+    // Removes one message from our inbox (and from what the bot reads back). WhatsApp has no "delete for everyone" for businesses, so the customer keeps it.
+    const id = Number(body.id);
+    if (!Number.isInteger(id) || id <= 0) return json({ error: 'Which message?' }, 400);
+    const r = await env.DB.prepare('DELETE FROM messages WHERE id = ? AND phone = ?').bind(id, phone).run();
+    if (!r.meta?.changes) return json({ error: 'That message is already gone' }, 404);
+    const last = await env.DB.prepare('SELECT dir, kind, body FROM messages WHERE phone = ? ORDER BY id DESC LIMIT 1').bind(phone).first<{ dir: string; kind: string; body: string }>();
+    await env.DB.prepare('UPDATE contacts SET last_text = ?, last_dir = ? WHERE phone = ?').bind(last ? preview(last.kind, last.body ?? '') : '', last?.dir ?? null, phone).run();
+    return json({ ok: true });
+  }
   if (m[2] === '/plans') {
     // The "send plans" buttons in the chat: the swipeable cards of the bot plans or of the website packages, sent as the team.
     const lastIn = await env.DB.prepare('SELECT last_in_at FROM contacts WHERE phone = ?').bind(phone).first<{ last_in_at: number }>();
