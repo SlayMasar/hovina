@@ -473,10 +473,17 @@ export function startPay(c: Contact, now: number, p: AnyPlan, fee: number): Deci
 }
 
 const PAY_ESCAPE = /^(?:home|menu|cancel|back|stop|exit|no|nope|never ?mind|leave it|not now|later)[.!?\s]*$/;
-/** A payment they started and never finished: after an hour it no longer holds the chat (the next message is answered as usual, with no push for the EcoCash number). */
+/** Talk about paying ("how do I pay", "which number", "ndobhadhara sei"): only then does an open payment keep the chat on the EcoCash number. */
+export const PAY_TALK = /\b(pay|paying|paid|payment|bhadhar\w*|eco ?cash|number|nhamba|charge|prompt|pin)\b/i;
 export const PAY_STALE = 60 * 60_000;
+/** An open payment lets go of the chat when they write about something else ("Hi", "ok", a question), or after an hour.
+ *  Their message is then answered as usual: asking for an EcoCash number is never casual, only after "Pay with EcoCash" or a clear "I want to pay". */
 export function stalePay(c: Contact, m: Incoming, now: number): boolean {
-  return c.intake_step === 'pay_number' && now - (c.intake_at ?? 0) > PAY_STALE && !(m.kind === 'text' && ecoNumber(m.text ?? '')) && m.buttonId !== 'pay_change';
+  if (c.intake_step !== 'pay_number' || m.buttonId === 'pay_change') return false;
+  const t = m.kind === 'text' ? m.text ?? '' : '';
+  if (t && (ecoNumber(t) || /\d{3}/.test(t))) return false;
+  if (now - (c.intake_at ?? 0) > PAY_STALE) return true;
+  return m.kind === 'text' && !PAY_TALK.test(t);
 }
 
 /** The pay_number / pay_wait steps. A question (or a request for a person) goes to the team, as everywhere else. */

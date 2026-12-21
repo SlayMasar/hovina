@@ -4,7 +4,7 @@
 // The token comes from the cloud proxy (no Authorization header), or CLOUDFLARE_API_TOKEN.
 import { BRAIN_MODEL, brainDecision, brainTurn, buildBrainMessages, parseBrain, seenCards } from '../src/brain.ts';
 import type { HistRow } from '../src/ai.ts';
-import { decide, type Contact, type Decision, type Reply } from '../src/logic.ts';
+import { decide, stalePay, type Contact, type Decision, type Reply } from '../src/logic.ts';
 
 const BASE = Date.UTC(2026, 11, 21, 10, 0);
 const at = (hm: string) => BASE + (Number(hm.slice(0, 2)) - 12) * 3600_000 + Number(hm.slice(3)) * 60_000;
@@ -42,6 +42,8 @@ const CASES: Case[] = [
     checks: [step(0, (d) => d.patch.intake_step !== 'pay_number', 'no payment yet'), step(1, (d) => d.patch.intake_step === 'pay_number' && d.patch.pay_plan === 'sales', 'asks for the EcoCash number for the Sales Bot')] },
   { name: 'Hi and maybe later: no payment', lines: [['10:00', 'Hi'], ['10:01', 'How much is the AI bot?'], ['10:03', 'Nice, maybe later']],
     checks: [(log) => (log.some((x) => x.d.patch.intake_step === 'pay_number') ? 'asked for a number without being asked' : null)] },
+  { name: 'Started paying, then just Hi', lines: [['10:00', 'How much is a bot?'], ['10:02', 'I want the WhatsApp Assistant, how do I pay?'], ['10:17', 'Hi'], ['10:18', 'What does it do again?']],
+    checks: [step(1, (d) => d.patch.intake_step === 'pay_number', 'asks for the number when they say they want to pay'), step(2, (d) => d.replies.length > 0 && !/eco ?cash/i.test(replies(d)), '"Hi" answered with no EcoCash number'), step(3, (d) => !/eco ?cash (phone )?number|send (us )?your/i.test(replies(d)), 'no number on a question')] },
   { name: 'Shona price question', lines: [['10:00', 'Bot yenyu inoita marii?']],
     checks: [step(0, (d) => cards(d, 'bots') || /\$100/.test(replies(d)), 'bot prices')] },
 ];
@@ -65,6 +67,7 @@ async function play(cs: Case) {
   for (const [hm, text] of cs.lines) {
     const t = at(hm);
     const m = { kind: 'text', text, referral: cs.ad ? { headline: cs.ad } : null };
+    if (stalePay(c, m, t)) c = { ...c, intake_step: null, intake_at: t };
     let d: Decision | null = null;
     if (brainTurn(c, m, t)) {
       const raw = await ai(buildBrainMessages(c, hist, text, t, cs.ad));

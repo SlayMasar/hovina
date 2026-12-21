@@ -40,6 +40,9 @@ eq('show_both: bot cards then website cards', d.replies.map((r) => r.type === 'c
 eq('show_both after the bot cards: only the website cards', brainDecision(fresh(), ans({ reply: 'And websites', action: 'show_both' }), T0, { web: false, bots: true })!.replies.map((r) => r.type === 'carousel' ? (/website/.test(r.body) ? 'web cards' : 'bot cards') : r.type), ['text', 'web cards']);
 d = brainDecision(fresh(), ans({ reply: 'Great choice', action: 'show_plan', plan: 'sales' }), T0, none)!;
 eq('show_plan: text + the plan card with Pay', [d.replies.map((r) => r.type), d.patch.intake_chosen, JSON.stringify(d.replies[1]).includes('choose_sales')], [['text', 'card'], 'sales', true]);
+const dn = brainDecision(fresh(), ans({ reply: 'Hi again! 👋 Whenever you are ready with the Assistant, just send us your EcoCash number.', action: 'none' }), T0, none);
+eq('a reply that asks for the EcoCash number without start_pay: that sentence is dropped', [dn?.replies.length, dn?.replies[0]?.type === 'text' && /EcoCash/.test(dn.replies[0].body)], [1, false]);
+eq('…and a reply that was only that: no reply from the brain', brainDecision(fresh(), ans({ reply: 'Just send your EcoCash number.', action: 'none' }), T0, none), null);
 d = brainDecision(fresh({ intake_chosen: 'assistant' }), ans({ reply: '', action: 'start_pay', plan: '' }), T0, none)!;
 eq('start_pay: the fee and the EcoCash number question for the plan they chose', [d.patch.intake_step, d.patch.pay_plan, d.patch.pay_amount, d.replies[0].type === 'text' && /EcoCash number/.test(d.replies[0].body)], ['pay_number', 'assistant', 100, true]);
 d = brainDecision(fresh(), ans({ reply: '', action: 'start_pay', plan: 'sales' }), T0, none)!;
