@@ -5,7 +5,7 @@ import { catalogCsv, catalogRows } from '../src/catalog.ts';
 import { clientStatus, paymentsCsv } from '../src/clients.ts';
 import { startMonthlyPay, monthlyPaidDecision, intakeNudgeDue, INTAKE_NUDGE } from '../src/logic.ts';
 import { addMonth, parseTeamCommand, planMonthly, reminderDue, reminderText, subsList, zwNumber, SOON } from '../src/subs.ts';
-import { orgKind } from '../src/logic.ts';
+import { orgKind, stalePay } from '../src/logic.ts';
 import { orderDecision, planNameOf, botNeeds, nudgeAlert, ecoNumber, first, paidAlert, paidDecision, payFailedReplies, setupFee, suggestPlan, aiDecision, decide, parseAi, safeAiReply, teamReplied, HOUR, type Contact } from '../src/logic.ts';
 
 let fails = 0;
@@ -227,8 +227,11 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('Assistant: $100 setup, the $20/month waits until it is live', [d.replies[0].type === 'text' && d.replies[0].body.includes('*$100*') && d.replies[0].body.includes('$20/month only starts once it is live'), p.pay_plan, p.pay_amount], [true, 'assistant', 100]);
   d = decide(p, text('hello what is this?'), T0 + 2000);
   eq('a question while asked for the number goes to the team', [d.patch.mode, d.charge], ['human', undefined]);
+  d = decide(p, text('077 12'), T0 + 2000);
+  eq('a wrong number: asked again, no button once they chose to pay', [d.why, d.charge, d.replies[0].type === 'text'], ['pay: not a number', undefined, true]);
   d = decide(p, text('hmm'), T0 + 2000);
-  eq('not a number: asked again, no button once they chose to pay', [d.why, d.charge, d.replies[0].type === 'text'], ['pay: not a number', undefined, true]);
+  eq('"hmm" while asked for the number: no push for the number, the AI answers', [d.askAi, d.charge, d.replies.some((r) => r.type === 'text' && /EcoCash number/.test(r.body))], [true, undefined, false]);
+  eq('a payment started over an hour ago no longer holds the chat', [stalePay(p, text('Hi'), T0 + 2 * 3600_000), stalePay(p, text('0771234567'), T0 + 2 * 3600_000), stalePay(p, text('Hi'), T0 + 60_000)], [true, false, false]);
   d = decide(p, { kind: 'button', text: 'Talk to a consultant', buttonId: 'human' }, T0 + 2000);
   eq('Talk to a person works during payment', [d.patch.mode, d.alert], ['human', 'new lead']);
   d = decide(p, { kind: 'image', text: '' }, T0 + 2000);
@@ -282,7 +285,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const pn = apply(fresh(), { mode: 'bot', intake_step: 'pay_number', intake_at: T0, pay_plan: 'sales', pay_amount: 200 });
   const q = decide(pn, text('do I need a new SIM or my own number?'), T0 + 1000);
   const a2 = aiDecision(pn, { intent: 'bot', reply: 'The bot gets its own new SIM and number.' }, T0 + 2000, q);
-  eq('a question while asked for the EcoCash number: answered, reminded to send the number', [q.askAi, a2.replies[0].type === 'text' && a2.replies[0].body.includes('Send your EcoCash number'), a2.patch.mode, a2.patch.intake_step], [true, true, undefined, undefined]);
+  eq('a question while asked for the EcoCash number: answered, no push for the number', [q.askAi, a2.replies[0].type === 'text' && !a2.replies[0].body.includes('EcoCash number'), a2.patch.mode, a2.patch.intake_step], [true, true, undefined, undefined]);
   const bi = aiDecision(fresh(), { intent: 'bot', reply: 'Sales Bot is $200 setup + $30/month.' }, T0, decide(fresh(), text('hmm'), T0));
   eq('a bot question outside the flow: answer + See plans & prices / Talk to a consultant, no hand-over', [bi.replies[0].type === 'buttons' && bi.replies[0].buttons.map((b) => b.id), bi.patch.mode, bi.patch.lead], [['start_bot', 'human'], undefined, 1]);
   eq('an info answer is just the answer', [aiDecision(fresh(), { intent: 'info', reply: 'We work Monday to Saturday, 8am to 6pm.' }, T0, decide(fresh(), text('hmm'), T0)).why, parseAi('{"intent":"info","reply":"ok"}')?.intent], ['ai: info', 'info']);
