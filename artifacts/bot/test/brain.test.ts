@@ -35,6 +35,9 @@ let d = brainDecision(fresh(), ans({ reply: 'Our websites start at $60.', action
 eq('show_web: text + website cards, waits at web_plans, new lead', [d.replies.map((r) => r.type), d.patch.intake_step, d.alert], [['text', 'carousel'], 'web_plans', 'new lead']);
 d = brainDecision(fresh(), ans({ reply: 'Here they are again', action: 'show_web' }), T0, { web: true, bots: false })!;
 eq('the same cards are never sent twice', d.replies.map((r) => r.type), ['text']);
+d = brainDecision(fresh(), ans({ reply: 'Here are both', action: 'show_both' }), T0, none)!;
+eq('show_both: bot cards then website cards', d.replies.map((r) => r.type === 'carousel' ? (/website/.test(r.body) ? 'web cards' : 'bot cards') : r.type), ['text', 'bot cards', 'web cards']);
+eq('show_both after the bot cards: only the website cards', brainDecision(fresh(), ans({ reply: 'And websites', action: 'show_both' }), T0, { web: false, bots: true })!.replies.map((r) => r.type === 'carousel' ? (/website/.test(r.body) ? 'web cards' : 'bot cards') : r.type), ['text', 'web cards']);
 d = brainDecision(fresh(), ans({ reply: 'Great choice', action: 'show_plan', plan: 'sales' }), T0, none)!;
 eq('show_plan: text + the plan card with Pay', [d.replies.map((r) => r.type), d.patch.intake_chosen, JSON.stringify(d.replies[1]).includes('choose_sales')], [['text', 'card'], 'sales', true]);
 d = brainDecision(fresh(), ans({ reply: 'Our team will call you', action: 'call_team', team_note: 'wants a call' }), T0, none)!;

@@ -26,6 +26,8 @@ const CASES: Case[] = [
     checks: [step(1, (d) => !/^intake/.test(d.why) && d.replies.length > 0, '"How" answered, not saved as the business'), step(3, (d) => d.replies.length > 0, '"This one" answered'), (log) => (log.filter((x) => x.d.alert && x.d.alert !== 'waiting').length > 2 ? 'alerted the team too often' : null), step(4, (d) => /\$200/.test(replies(d)) || d.replies.some((r) => r.type === 'card' && /Sales Bot/.test(r.body)), 'Sales Bot price or card'), step(5, (d) => /meta|own phone|approve/i.test(replies(d)), 'trust facts'), neverTwice, noName] },
   { name: 'Makanaka (real)', ad: 'Your 24/7 WhatsApp Shop Assistant', lines: [['12:51', 'How much is a website?'], ['12:52', 'Can give me project']],
     checks: [step(0, (d) => cards(d, 'web'), 'website cards'), step(1, (d) => !cards(d, 'web') && d.replies.length > 0, 'no repeat of the cards'), neverTwice, noName] },
+  { name: 'Miri Beauty Box (real)', lines: [['20:48', 'Se'], ['20:48', 'Excited to be here'], ['20:48', 'Both']],
+    checks: [step(2, (d) => cards(d, 'web') && cards(d, 'bots'), 'both sets of cards'), neverTwice, noName] },
   { name: 'Phone from the shop ad', ad: 'Your 24/7 WhatsApp Shop Assistant', lines: [['10:00', 'How much is the phone']],
     checks: [step(0, (d) => /nothing to buy|don.t sell|do not sell|builds?|bots/i.test(replies(d)) && !cards(d, 'bots'), 'says we sell no phones')] },
   { name: 'Thanks with nothing open', lines: [['10:00', 'Hi'], ['10:01', 'thanks']],
