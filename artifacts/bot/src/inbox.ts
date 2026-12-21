@@ -227,7 +227,7 @@ function header(c){
    '<div class="menu-wrap"><button class="icon-btn" id="more" title="More">'+I.dots+'</button><div class="menu" id="cmenu">'+
    (you?'<button data-m="bot">🤖&nbsp; Hand back to the bot</button>':'<button data-m="human">🙋&nbsp; Take over from the bot</button>')+
    (c.status==='done'?'<button data-m="open">↺&nbsp; Reopen</button>':'<button data-m="done">✓&nbsp; Mark as done</button>')+
-   '<hr><a href="https://wa.me/'+e(c.phone)+'" target="_blank" rel="noopener">💬&nbsp; Open in WhatsApp</a><button data-copy="+'+e(c.phone)+'">📋&nbsp; Copy number</button></div></div>';
+   '<hr><a href="https://wa.me/'+e(c.phone)+'" target="_blank" rel="noopener">💬&nbsp; Open in WhatsApp (their profile &amp; catalogue)</a>'+(c.name?'<a href="https://www.google.com/search?q='+encodeURIComponent('"'+c.name+'" Zimbabwe')+'" target="_blank" rel="noopener">🔎&nbsp; Search their business</a>':'')+'<button data-copy="+'+e(c.phone)+'">📋&nbsp; Copy number</button></div></div>';
   $('#back').onclick=function(){go(null);};
   $('#mode').onclick=function(){setMode(you?'bot':'human');};
   $('#more').onclick=function(ev){ev.stopPropagation();$('#cmenu').classList.toggle('on');};
