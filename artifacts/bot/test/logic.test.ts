@@ -428,7 +428,11 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('"Send" from the bot advert starts the questions too', decide(fresh(), { kind: 'text', text: 'Send', referral: ad }, T0).patch.intake_step, 'business');
   const answer = decide(apply(fresh(), hi.patch), text('My business is to make shoes'), T0 + 60_000);
   eq('…and their answer moves on to what the bot should do', [answer.patch.intake_step, answer.patch.intake_business], ['wants', 'My business is to make shoes']);
-  eq('a question from the advert is still passed on, not treated as the business', decide(fresh(), { kind: 'text', text: 'how much is the phone', referral: ad }, T0).patch.intake_step, undefined);
+  {
+    // a price question from the advert goes to the AI first (it says we sell no phones); if the AI is down, the bot plans are the fallback. Never treated as the business answer.
+    const phone = decide(fresh(), { kind: 'text', text: 'how much is the phone', referral: ad }, T0);
+    eq('a question from the advert is asked of the AI, not treated as the business', [phone.askAi, phone.patch.intake_business], [true, undefined]);
+  }
   eq('an advert that is not about a bot keeps the old welcome', decide(fresh(), { kind: 'text', text: 'Hey', referral: { headline: 'Websites for your business' } }, T0).patch.intake_step, undefined);
 }
 {
@@ -477,5 +481,18 @@ eq('greeting name: none', first({ name: null }), '');
   // 5. Typed instead of ticked
   const typed = decide(apply(fresh(), { intake_step: 'wants', intake_at: T0, intake_business: 'a plumbing company' }), text('A bot for a plumbing company'), T0);
   eq('typed answer: "From what you told us", not "ticked"', typed.replies[0].type === 'text' && typed.replies[0].body.includes('From what you told us'), true);
+}
+
+// --- 21 Dec: "How much is a website?" from the ad got "tell us about your business", and a later "Hello" restarted the BOT questions ---
+{
+  const ad = { headline: 'Your 24/7 WhatsApp Shop Assistant' };
+  const first = (txt: string) => decide(fresh(), { kind: 'text', text: txt, referral: ad }, T0);
+  eq('an ad click asking "How much is a website?": the website prices with the packages to tap, source kept', [first('How much is a website?').why, first('How much is a website?').replies[0].type, first('How much is a website?').patch.source], ['info: website', 'buttons', 'ad: Your 24/7 WhatsApp Shop Assistant']);
+  eq('…"how much is the project" / "how much": the bot plans', [first('How much is the project').why, first('how much').why], ['prices', 'prices']);
+  const greeted = apply(fresh(), { ...first('How much is a website?').patch, welcomed_at: T0 });
+  eq('the ad\'s referral on a LATER message does not restart the bot questions or repeat the welcome', decide(greeted, { kind: 'text', text: 'Hello', referral: ad }, T0 + 3 * 60_000).why, 'quiet: waiting for team');
+  const plans = apply(fresh(), { intake_step: 'plans', intake_at: T0, intake_plan: 'assistant', lead: 1 });
+  eq('typing a plan name at the plans step shows that plan', ['Sales bot', 'sales', 'the AI one', 'enterprise'].map((x) => decide(plans, text(x), T0).why), ['plans: typed sales', 'plans: typed sales', 'plans: typed ai', 'plans: typed enterprise']);
+  eq('…and the card has its Pay button', decide(plans, text('Sales bot'), T0).replies[0].type === 'card' && (decide(plans, text('Sales bot'), T0).replies[0] as any).buttons.map((b: any) => b.id).includes('choose_sales'), true);
 }
 if (fails) { console.log(`\n${fails} failed`); process.exit(1); } else console.log('\nall passed');
