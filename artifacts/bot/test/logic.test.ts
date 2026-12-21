@@ -231,7 +231,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('a wrong number: asked again, no button once they chose to pay', [d.why, d.charge, d.replies[0].type === 'text'], ['pay: not a number', undefined, true]);
   d = decide(p, text('hmm'), T0 + 2000);
   eq('"hmm" while asked for the number: no push for the number, the AI answers', [d.askAi, d.charge, d.replies.some((r) => r.type === 'text' && /EcoCash number/.test(r.body))], [true, undefined, false]);
-  eq('a payment started over an hour ago no longer holds the chat', [stalePay(p, text('Hi'), T0 + 2 * 3600_000), stalePay(p, text('0771234567'), T0 + 2 * 3600_000), stalePay(p, text('Hi'), T0 + 60_000)], [true, false, false]);
+  eq('an open payment lets go on "Hi" (even a minute later) and after an hour; a number or a pay question keeps it', [stalePay(p, text('Hi'), T0 + 2 * 3600_000), stalePay(p, text('0771234567'), T0 + 2 * 3600_000), stalePay(p, text('Hi'), T0 + 60_000), stalePay(p, text('how do I pay?'), T0 + 60_000), stalePay(p, text('which number?'), T0 + 60_000)], [true, false, true, false, false]);
   d = decide(p, { kind: 'button', text: 'Talk to a consultant', buttonId: 'human' }, T0 + 2000);
   eq('Talk to a person works during payment', [d.patch.mode, d.alert], ['human', 'new lead']);
   d = decide(p, { kind: 'image', text: '' }, T0 + 2000);
