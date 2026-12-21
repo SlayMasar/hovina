@@ -150,6 +150,7 @@ main.inbox-main{padding:22px 26px}
 const SCRIPT = String.raw`
 (function(){
 var QUICK=[
+ ['Taking over','Hi 👋 I\'m a consultant from Hovina, I\'ve taken over from our AI assistant. Happy to help with any questions you might have!'],
  ['Prices','🌐 Websites (once-off, no monthly hosting fees):\n• Landing Page: $60\n• Business Website: $120 (up to 5 pages)\n• E-commerce Website: $350\n• Web apps & systems: priced on what you need'],
  ['About their business','Thanks for reaching out! Tell me a bit about your business: what do you sell or do, and who are your customers?'],
  ['Our work','You can see some of our work at https://hovina.co.zw'],
