@@ -450,7 +450,7 @@ function foot(j){
     x.send(fd);
   }
   send.onclick=doSend;
-  function doSend(){if(file){send.disabled=true;sendFile();return;}var t=ta.value.trim();if(!t)return;send.disabled=true;api('chat/'+st.c+'/send',{text:t}).then(function(){ta.value='';grow();return loadChat(false);}).then(function(){var b=$('#msgs');b.scrollTop=b.scrollHeight;loadList();}).catch(function(x){toast(x.message,true);grow();});}
+  function doSend(){if(file){send.disabled=true;sendFile();return;}var t=ta.value.trim();if(!t)return;send.disabled=true;var ai=(sug.text&&sug.k===sugKey())?sug.text:'';api('chat/'+st.c+'/send',{text:t,ai:ai}).then(function(){ta.value='';grow();return loadChat(false);}).then(function(){var b=$('#msgs');b.scrollTop=b.scrollHeight;loadList();}).catch(function(x){toast(x.message,true);grow();});}
 }
 
 go(st.c,false);loadList();setInterval(loadList,7000);

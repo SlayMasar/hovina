@@ -2,8 +2,8 @@
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
 import { BOT_JOBS, stalePay, EXAMPLES, planOf, setupFee, startPay, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Decision, type Incoming } from './logic.ts';
-import { askAi } from './ai.ts';
-import { askBrain, brainDecision, brainTurn, suggestReply } from './brain.ts';
+import { askAi, type HistRow } from './ai.ts';
+import { askBrain, brainDecision, brainTurn, chatTail, suggestReply } from './brain.ts';
 import { catalogCsv } from './catalog.ts';
 import { HELP, SOON, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
 
@@ -836,7 +836,7 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     await patchContact(env, phone, { ...teamReplied(now()), unread: 0 });
     return json({ ok: true });
   }
-  const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string; kind?: string; keep?: boolean; plan?: string; id?: number };
+  const body = (await req.json().catch(() => ({}))) as { text?: string; mode?: string; kind?: string; keep?: boolean; plan?: string; id?: number; ai?: string };
   if (m[2] === '/remove') {
     // Removes one message from our inbox (and from what the bot reads back). WhatsApp has no "delete for everyone" for businesses, so the customer keeps it.
     const id = Number(body.id);
@@ -897,6 +897,12 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     await logMessage(env, phone, 'out', 'team', 'text', text, { wa_id: r.id, status: r.ok ? 'sent' : `failed: ${r.error}` });
     if (!r.ok) return json({ error: `Not sent: ${r.error}` }, 502);
     await patchContact(env, phone, { ...teamReplied(now()), unread: 0 });
+    const aiSaid = (body.ai ?? '').trim();
+    if (aiSaid && aiSaid !== text) {   // the team sent its own words instead of the AI suggestion: keep it as a lesson
+      const h = await env.DB.prepare('SELECT dir, by, kind, body, created_at FROM messages WHERE phone = ? ORDER BY id DESC LIMIT 7').bind(phone).all<HistRow>();
+      const rows = h.results.reverse(); rows.pop();   // drop the message just sent
+      await env.DB.prepare('INSERT INTO reply_lessons (phone, context, suggested, sent, created_at) VALUES (?, ?, ?, ?, ?)').bind(phone, chatTail(rows), aiSaid.slice(0, 2000), text.slice(0, 2000), now()).run().catch((e) => console.error('lesson', e));
+    }
     return json({ ok: true });
   }
   if (body.mode === 'bot') await patchContact(env, phone, { mode: 'bot', human_until: 0, unread: 0 });
