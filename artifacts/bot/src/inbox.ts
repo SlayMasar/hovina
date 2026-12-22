@@ -124,6 +124,14 @@ main.inbox-main{padding:22px 26px}
 .qs-tb{display:flex;gap:6px;margin-bottom:4px;flex-wrap:wrap}
 .qs-tb button{font:600 13px 'DM Sans';padding:7px 12px;border-radius:18px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
 .qs-tb button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.qs-ai{background:linear-gradient(135deg,#f3f0ff,#eef7f1);border:1px solid #e2dcf5;border-radius:14px;padding:10px 12px;margin:0 0 12px}
+.qs-ai h6{margin:0 0 6px!important;display:flex;align-items:center;gap:6px;color:#5b46b0!important}
+.qs-ai p{margin:0;font-size:14px;line-height:1.45;color:var(--ink);white-space:pre-wrap}
+.qs-ai p.wait{color:#8a8396;font-style:italic}
+.qs-ai .ab{display:flex;gap:8px;margin-top:9px}
+.qs-ai .ab button{flex:1;border:0;border-radius:10px;padding:8px;font-weight:600;cursor:pointer;font-size:13px}
+.qs-ai .ab .go{background:#5b46b0;color:#fff}.qs-ai .ab .go.sure{background:#2c1f6b}
+.qs-ai .ab .ed{background:#fff;color:#5b46b0;border:1px solid #d9d1f3}.qs-ai .ab .rf{flex:0 0 40px;background:#fff;color:#5b46b0;border:1px solid #d9d1f3}
 .qs-l{min-height:150px}
 .qs-l button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 6px;border-radius:10px;cursor:pointer;color:var(--ink)}
 .qs-l button:hover{background:#f4efe6}
@@ -372,16 +380,31 @@ function foot(j){
   $('#qr').onclick=function(ev){ev.stopPropagation();};
   var qtab=0,armT=null;
   function handBack(){try{return localStorage.getItem('hv_qs_keep')!=='1';}catch(_){return true;}}
+  // The AI suggestion: drafted once per chat state (a new message in the chat makes a new one).
+  var sug={k:'',text:'',busy:false,err:''};
+  function sugKey(){return st.c+':'+(st.lastId||0);}
+  function loadSug(force){var k=sugKey();if(!force&&sug.k===k&&(sug.text||sug.busy))return;sug={k:k,text:'',busy:true,err:''};drawAi();
+    api('chat/'+st.c+'/suggest',{}).then(function(j){if(sug.k!==k)return;sug.busy=false;sug.text=j.reply||'';drawAi();}).catch(function(x){if(sug.k!==k)return;sug.busy=false;sug.err=x.message;drawAi();});}
+  function drawAi(){var w=$('#qai');if(!w)return;
+    w.innerHTML='<h6>✨ AI suggestion</h6>'+(sug.busy?'<p class="wait">Reading the chat…</p>':sug.err?'<p class="wait">'+e(sug.err)+'</p>':'<p>'+e(sug.text)+'</p>')+
+      '<div class="ab">'+(sug.text&&!sug.busy?'<button class="go" id="aig">Send</button><button class="ed" id="aie">Edit first</button>':'')+'<button class="rf" id="air" title="Try another">↻</button></div>';
+    var g=$('#aig');if(g)g.onclick=function(){if(!g.classList.contains('sure')){g.classList.add('sure');g.textContent='Tap again to send';setTimeout(function(){if(g.isConnected){g.classList.remove('sure');g.textContent='Send';}},4000);return;}
+      g.disabled=true;g.textContent='Sending…';api('chat/'+st.c+'/send',{text:sug.text}).then(function(){return after('Sent');}).catch(function(x){toast(x.message,true);drawAi();});};
+    var d=$('#aie');if(d)d.onclick=function(){ta.value=sug.text;grow();$('#qr').classList.remove('on');$('#qb').classList.remove('on');ta.focus();};
+    $('#air').onclick=function(){loadSug(true);};
+    if(!sug.busy&&!sug.text&&!sug.err)loadSug(false);
+  }
   function after(msg){toast(msg);$('#qr').classList.remove('on');$('#qb').classList.remove('on');return loadChat(false).then(function(){var m=$('#msgs');m.scrollTop=m.scrollHeight;loadList();});}
   function drawQs(){
     var c=st.ct||{},p=planFor(c),R=replies(c),hb=handBack();
     var tiles=[['bot','Bot plans',I.qbot,'#e7f0ff','#2f5fb8'],['web','Websites',I.qweb,'#eaf6ef','#2c7a4b'],['vid','Demo video',I.qvid,'#fdeee6','#b5562a'],['pay','Ask to pay',I.qpay,'','']];
-    $('#qr').innerHTML='<h6>Send</h6><div class="qs-t">'+tiles.map(function(t){return '<button data-t="'+t[0]+'" class="'+(t[0]==='pay'?'hot':'')+'"><i style="'+(t[3]?'background:'+t[3]+';color:'+t[4]:'')+'">'+t[2]+'</i><span>'+t[1]+'</span></button>';}).join('')+'</div>'+
+    $('#qr').innerHTML='<div class="qs-ai" id="qai"></div><h6>Send</h6><div class="qs-t">'+tiles.map(function(t){return '<button data-t="'+t[0]+'" class="'+(t[0]==='pay'?'hot':'')+'"><i style="'+(t[3]?'background:'+t[3]+';color:'+t[4]:'')+'">'+t[2]+'</i><span>'+t[1]+'</span></button>';}).join('')+'</div>'+
       '<h6>Replies</h6><div class="qs-tb">'+STAGES.map(function(n,i){return '<button data-tab="'+i+'" class="'+(i===qtab?'on':'')+'">'+n+'</button>';}).join('')+'</div>'+
       '<div class="qs-l">'+R.map(function(r,i){return r[0]!==qtab?'':'<button data-r="'+i+'"><b>'+e(r[1])+'</b><span>'+e(r[2].split('\n')[0])+'</span></button>';}).join('')+'</div>'+
       '<div class="qs-sw'+(hb?' on':'')+'" id="qsw"><i></i>Hand the chat back to the bot after I send cards</div>';
     [].forEach.call($('#qr').querySelectorAll('[data-tab]'),function(b){b.onclick=function(){qtab=+b.getAttribute('data-tab');drawQs();};});
     [].forEach.call($('#qr').querySelectorAll('[data-r]'),function(b){b.onclick=function(){ta.value=R[+b.getAttribute('data-r')][2];grow();$('#qr').classList.remove('on');$('#qb').classList.remove('on');ta.focus();};});
+    drawAi();
     $('#qsw').onclick=function(){try{localStorage.setItem('hv_qs_keep',hb?'1':'0');}catch(_){}drawQs();};
     [].forEach.call($('#qr').querySelectorAll('[data-t]'),function(b){b.onclick=function(){var k=b.getAttribute('data-t');
       if(k==='vid')return pickVideo(p);

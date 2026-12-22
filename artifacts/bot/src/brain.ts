@@ -96,14 +96,14 @@ function shown(r: HistRow): string {
   return one ? one.slice(0, 360) : `[${r.kind || 'message'}]`;
 }
 
-export function buildBrainMessages(c: Contact, hist: HistRow[], text: string, now: number, ad?: string | null): { role: string; content: string }[] {
+export function buildBrainMessages(c: Contact, hist: HistRow[], text: string | null, now: number, ad?: string | null): { role: string; content: string }[] {
   const t = (ms: number) => new Date(ms + 2 * HOUR).toISOString().slice(11, 16);
   const recent = hist.filter((r) => now - r.created_at < 14 * 24 * HOUR).slice(-24);
   const lines = recent.map((r) => `[${t(r.created_at)}] ${speaker(r)}: ${shown(r)}`);
-  lines.push(`[${t(now)}] Customer: ${text.slice(0, 1000)}`);
+  if (text !== null) lines.push(`[${t(now)}] Customer: ${text.slice(0, 1000)}`);
   const facts = `HOVINA FACTS (the only facts you may use)\nHovina is a Zimbabwean studio that builds WhatsApp bots and websites (also web apps, systems and animated videos) for businesses. We build them; the customer does not build anything.\n${offerFacts()}\nPAYING: the customer picks a plan and taps Pay with EcoCash; an EcoCash request arrives on their own phone and nothing is taken unless they approve it there. They never send money to a number. Prices are in US dollars.\nTRUST: our business is verified with Meta (WhatsApp's owner). Website hovina.co.zw. The customer can talk to our team on a call before paying. Hours Monday to Saturday 8am to 6pm Harare time.`;
   const away = c.mode === 'human' && now < c.human_until && !c.last_human_at ? '\nThe chat was already passed to our team; nobody from the team has replied yet.' : '';
-  const user = `Customer's WhatsApp name: ${c.name ?? '(none)'}\nCame from the ad: ${ad || c.source || '(not from an ad)'}\nNotes so far: ${JSON.stringify(readNotes(c.brain_notes))}${away}\n\nTHE WHOLE CHAT SO FAR (Harare time):\n${lines.join('\n')}\n\nWrite the JSON for the bot's next reply to the customer's last message.`;
+  const user = `Customer's WhatsApp name: ${c.name ?? '(none)'}\nCame from the ad: ${ad || c.source || '(not from an ad)'}\nNotes so far: ${JSON.stringify(readNotes(c.brain_notes))}${away}\n\nTHE WHOLE CHAT SO FAR (Harare time):\n${lines.join('\n')}\n\n${text === null ? DRAFT_ASK : "Write the JSON for the bot's next reply to the customer's last message."}`;
   return [{ role: 'system', content: `${facts}\n\n${BRAIN_RULES}\n\n${BRAIN_EXAMPLES}` }, { role: 'user', content: user }];
 }
 
@@ -183,6 +183,26 @@ export function brainDecision(c: Contact, b: BrainAnswer, now: number, seen: { w
 }
 
 /** Ask the model. Null when the AI is off, slow, or answers something we can't use. */
+// The inbox's "AI suggestion": a reply drafted for a person on our team to send now. Nothing is sent or changed here.
+const DRAFT_ASK = `A person from our team is now handling this chat and wants a suggested message to send next. Write the JSON, with "reply" as the message a friendly team member would send now (in plain words, as "we" or "I", never a staff name, never mention a bot or AI). It may ask for their EcoCash number only if they clearly said they want to pay. Use "action": "none".`;
+export async function suggestReply(env: Env, c: Contact, now: number): Promise<string | null> {
+  if (!env.AI || env.AI_OFF === '1') return null;
+  const hist = await env.DB.prepare('SELECT dir, by, kind, body, created_at FROM messages WHERE phone = ? ORDER BY id DESC LIMIT 25').bind(c.phone).all<HistRow>();
+  const rows = hist.results.reverse();
+  if (!rows.length) return null;
+  const messages = buildBrainMessages(c, rows, null, now);
+  try {
+    const out = (await Promise.race([
+      env.AI.run(BRAIN_MODEL, { messages, max_tokens: 450, temperature: 0.5, chat_template_kwargs: { enable_thinking: false } }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('AI timeout')), 15000)),
+    ])) as { response?: string; choices?: { message?: { content?: string } }[] };
+    const raw = out.response ?? out.choices?.[0]?.message?.content ?? '';
+    const a = parseBrain(typeof raw === 'string' ? raw : JSON.stringify(raw));
+    const reply = a?.reply.replace(/\s*\n{3,}/g, '\n\n').trim();
+    return reply || null;
+  } catch (e) { console.error('suggest failed', e); return null; }
+}
+
 export async function askBrain(env: Env, c: Contact, text: string, now: number, ad?: string | null): Promise<{ answer: BrainAnswer; seen: { web: boolean; bots: boolean } } | null> {
   if (!env.AI || env.AI_OFF === '1') return null;
   if (!(await reserve(env, c.phone))) return null;
