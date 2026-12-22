@@ -802,10 +802,16 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     const f = url.searchParams.get('f') ?? 'needs';
     // "Needs reply": handed to the team, and nobody from the team has answered the customer's latest message yet.
     const needs = `status = 'open' AND mode = 'human' AND last_human_at < last_in_at`;
-    const where = f === 'leads' ? 'lead = 1' : f === 'all' ? '1 = 1' : needs;
-    const rows = await env.DB.prepare(`SELECT phone, name, mode, human_until, lead, interest, source, status, unread, last_at, last_dir, last_text, pinned_at FROM contacts WHERE ${where} ORDER BY (pinned_at IS NULL), pinned_at DESC, last_at DESC LIMIT 200`).all();
+    // The inbox tabs: All, Unread, Waiting ("needs"), Live (inside WhatsApp's 24-hour window), Leads, Done.
+    const live = `last_in_at > ${now() - 24 * 3600_000}`;
+    const WHERE: Record<string, string> = { all: '1 = 1', unread: 'unread > 0', needs, live, leads: 'lead = 1', done: "status = 'done'" };
+    const where = WHERE[f] ?? needs;
+    const rows = await env.DB.prepare(`SELECT phone, name, mode, human_until, lead, interest, source, status, unread, last_at, last_dir, last_text, pinned_at, last_in_at, last_human_at FROM contacts WHERE ${where} ORDER BY (pinned_at IS NULL), pinned_at DESC, last_at DESC LIMIT 200`).all();
     const counts = await env.DB.prepare(`SELECT
-      SUM(CASE WHEN status = 'open' AND mode = 'human' AND last_human_at < last_in_at THEN 1 ELSE 0 END) AS needs,
+      SUM(CASE WHEN ${needs} THEN 1 ELSE 0 END) AS needs,
+      SUM(CASE WHEN unread > 0 THEN 1 ELSE 0 END) AS unread,
+      SUM(CASE WHEN ${live} THEN 1 ELSE 0 END) AS live,
+      SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done,
       SUM(lead) AS leads, COUNT(*) AS total FROM contacts`).first();
     return json({ rows: rows.results, counts, now: now() });
   }
