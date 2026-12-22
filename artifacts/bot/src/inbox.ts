@@ -14,10 +14,12 @@ main.inbox-main{padding:22px 26px}
 .icon-btn{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--white);display:grid;place-items:center;cursor:pointer;color:var(--ink);flex:none}
 .icon-btn svg{width:19px;height:19px}
 .icon-btn:hover{background:#f6f2ea}
-.seg{display:flex;gap:4px;margin:0 18px;padding:4px;background:#ece7dd;border-radius:14px}
-.seg button{flex:1;border:0;background:none;border-radius:10px;padding:8px 6px;font:600 13.5px 'DM Sans';color:var(--mute);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
-.seg button.on{background:var(--white);color:var(--ink);box-shadow:0 1px 3px rgba(10,42,47,.12)}
-.seg b{font:700 11px/18px 'DM Sans';min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--ink);color:var(--paper)}
+.seg{display:flex;gap:2px;margin:0 18px;padding:4px;background:#ece7dd;border-radius:14px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.seg::-webkit-scrollbar{display:none}
+.seg button{flex:1 0 auto;border:0;background:none;border-radius:10px;padding:8px 12px;font:600 13.5px 'DM Sans';color:var(--mute);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.seg button.on{background:var(--ink);color:var(--paper);box-shadow:0 1px 3px rgba(10,42,47,.18)}
+.seg b{font:700 11px/18px 'DM Sans';min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--sand);color:var(--ink)}
+.tag.seen{background:#e7eef0;color:#3d5a66}
 .seg button:not(.on) b{background:#d9d2c4;color:var(--ink)}
 .search{margin:12px 18px 8px;position:relative}
 .search input{width:100%;border:1px solid var(--line);background:var(--white);border-radius:12px;padding:10px 12px 10px 36px;font:400 15px 'DM Sans';outline:none}
@@ -263,15 +265,15 @@ window.onpopstate=function(){var q=new URLSearchParams(location.search);st.f=q.g
 
 // ---------- list ----------
 function loadList(){return api('chats?f='+st.f).then(function(j){st.rows=j.rows||[];st.now=j.now;var c=j.counts||{};
-  $('#seg').innerHTML=[['needs','Needs reply',c.needs],['leads','Leads',c.leads],['all','All',c.total]].map(function(x){return '<button data-f="'+x[0]+'" class="'+(x[0]===st.f?'on':'')+'">'+x[1]+(x[2]?' <b>'+x[2]+'</b>':'')+'</button>';}).join('');
+  $('#seg').innerHTML=[['all','All',c.total],['unread','Unread',c.unread],['needs','Waiting',c.needs],['live','Live',c.live],['leads','Leads',c.leads],['done','Done',c.done]].map(function(x){return '<button data-f="'+x[0]+'" class="'+(x[0]===st.f?'on':'')+'">'+x[1]+(x[2]?' <b>'+x[2]+'</b>':'')+'</button>';}).join('');
   [].forEach.call($('#seg').children,function(b){b.onclick=function(){st.f=b.getAttribute('data-f');history.replaceState(null,'',url());loadList();};});
   drawList();}).catch(function(){});}
 function drawList(){
   var rows=st.rows.filter(function(r){return !st.q||(nameOf(r)+' '+r.phone+' '+(r.last_text||'')).toLowerCase().indexOf(st.q)>=0;});
   $('#rows').innerHTML=rows.length?rows.map(function(r){var you=r.mode==='human'&&r.human_until>st.now;
     return '<a class="r'+(r.phone===st.c?' on':'')+(r.unread?' unread':'')+'" href="/Ctrl/inbox?c='+r.phone+'" data-c="'+r.phone+'">'+av(r)+'<div class="mid"><div class="top"><div class="nm">'+(r.pinned_at?'<span class="pin" title="Pinned">📌</span>':'')+e(nameOf(r))+'</div><div class="tm">'+(r.last_at?when(r.last_at):'')+'</div></div>'+
-    '<div class="bot"><div class="tx">'+(r.last_dir==='out'?'↪ ':'')+e((r.last_text||'').replace(/\n\[[^\]]*\]$/,''))+'</div>'+(r.lead?'<span class="tag">Lead</span>':'')+(r.status==='done'?'<span class="tag done">Done</span>':you?'<span class="tag you">You</span>':'')+(r.unread?'<span class="cnt">'+r.unread+'</span>':'')+'</div></div></a>';}).join('')
-   :'<div class="empty">'+(st.q?'<b>No matches</b>Try another name or number.':st.f==='needs'?'<b>All caught up 🎉</b>Nobody is waiting for a reply right now.':'<b>Nothing here yet</b>New WhatsApp chats show up here.')+'</div>';
+    '<div class="bot"><div class="tx">'+(r.last_dir==='out'?'↪ ':'')+e((r.last_text||'').replace(/\n\[[^\]]*\]$/,''))+'</div>'+(r.lead?'<span class="tag">Lead</span>':'')+(r.status==='done'?'<span class="tag done">Done</span>':you?'<span class="tag you">You</span>':'')+(r.status!=='done'&&r.mode==='human'&&r.last_human_at<r.last_in_at&&!r.unread?'<span class="tag seen" title="You opened it but have not replied">Seen</span>':'')+(r.unread?'<span class="cnt">'+r.unread+'</span>':'')+'</div></div></a>';}).join('')
+   :'<div class="empty">'+(st.q?'<b>No matches</b>Try another name or number.':st.f==='needs'?'<b>All caught up 🎉</b>Nobody is waiting for a reply right now.':st.f==='unread'?'<b>Nothing new</b>You have read every chat.':st.f==='live'?'<b>Nobody live</b>No one has messaged in the last 24 hours.':st.f==='done'?'<b>Nothing marked done</b>Chats you mark as done show up here.':'<b>Nothing here yet</b>New WhatsApp chats show up here.')+'</div>';
   [].forEach.call($('#rows').querySelectorAll('a.r'),function(a){a.onclick=function(ev){if(ev.metaKey||ev.ctrlKey)return;ev.preventDefault();go(a.getAttribute('data-c'));};});
 }
 
