@@ -3,7 +3,7 @@ import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
 import { BOT_JOBS, stalePay, EXAMPLES, planOf, setupFee, startPay, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Decision, type Incoming } from './logic.ts';
 import { askAi } from './ai.ts';
-import { askBrain, brainDecision, brainTurn } from './brain.ts';
+import { askBrain, brainDecision, brainTurn, suggestReply } from './brain.ts';
 import { catalogCsv } from './catalog.ts';
 import { HELP, SOON, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
 
@@ -809,7 +809,7 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
       SUM(lead) AS leads, COUNT(*) AS total FROM contacts`).first();
     return json({ rows: rows.results, counts, now: now() });
   }
-  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode|\/file|\/plans|\/demo|\/pay|\/remove)?$/.exec(p);
+  const m = /^\/Ctrl\/api\/chat\/(\d{6,16})(\/send|\/mode|\/file|\/plans|\/demo|\/pay|\/remove|\/suggest)?$/.exec(p);
   if (!m) return json({ error: 'Not found' }, 404);
   const phone = m[1];
   const c = await getContact(env, phone);
@@ -861,6 +861,10 @@ async function inboxApi(req: Request, env: Env, url: URL, p: string): Promise<Re
     }
     await patchContact(env, phone, { mode: 'bot', human_until: 0, last_human_at: now(), intake_step: web ? 'web_plans' : 'plans', intake_at: now(), lead: 1, interest: c.interest && c.interest !== 'other' ? c.interest : web ? 'website' : 'bot', source: c.source ?? `chat: ${web ? 'website' : 'bot'}`, unread: 0 });
     return json({ ok: true });
+  }
+  if (m[2] === '/suggest') {
+    const reply = await suggestReply(env, c, now());
+    return reply ? json({ reply }) : json({ error: 'No suggestion right now, try again in a moment.' }, 503);
   }
   if (m[2] === '/demo' || m[2] === '/pay') {
     const lastIn = await env.DB.prepare('SELECT last_in_at FROM contacts WHERE phone = ?').bind(phone).first<{ last_in_at: number }>();
