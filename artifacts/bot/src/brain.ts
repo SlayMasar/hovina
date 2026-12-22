@@ -185,12 +185,33 @@ export function brainDecision(c: Contact, b: BrainAnswer, now: number, seen: { w
 /** Ask the model. Null when the AI is off, slow, or answers something we can't use. */
 // The inbox's "AI suggestion": a reply drafted for a person on our team to send now. Nothing is sent or changed here.
 const DRAFT_ASK = `A person from our team is now handling this chat and wants a suggested message to send next. Write the JSON, with "reply" as the message a friendly team member would send now (in plain words, as "we" or "I", never a staff name, never mention a bot or AI). It may ask for their EcoCash number only if they clearly said they want to pay. Use "action": "none".`;
+export interface Lesson { context: string; suggested: string; sent: string }
+// The team's past rewrites, shown to the AI as "this is how we really answer".
+export function lessonsBlock(ls: Lesson[]): string {
+  if (!ls.length) return '';
+  return `\n\nHOW OUR TEAM REWROTE EARLIER SUGGESTIONS (newest first). Learn the team's style, facts, links and offers from these and use them whenever a chat is similar; the team's version always wins:\n` +
+    ls.map((l, i) => `${i + 1}. Chat ended with:\n${l.context}\n   AI suggested: ${l.suggested}\n   Team sent instead: ${l.sent}`).join('\n\n');
+}
+// The AI sometimes mis-copies a link from a lesson (a digit dropped). Any link in the draft that is not one the team used
+// is swapped for the team's link with the same ending (same ?text= code or same path), or dropped if none matches.
+const URL_RE = /https?:\/\/[^\s)>\]]+/g;
+export function fixLinks(reply: string, ls: Lesson[]): string {
+  const known = [...new Set(ls.flatMap((l) => l.sent.match(URL_RE) ?? []))];
+  if (!known.length) return reply;
+  const tail = (u: string) => { try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.hostname.includes('wa.me') ? x.search : x.pathname); } catch { return u; } };
+  return reply.replace(URL_RE, (u) => known.includes(u) ? u : (known.find((k) => tail(k) === tail(u)) ?? (/wa\.me|mejesi\.com|hovina\.co\.zw/.test(u) ? (known.find((k) => k.split('/')[2] === u.split('/')[2]) ?? u) : u)));
+}
+export function chatTail(rows: HistRow[], n = 6): string {
+  return rows.slice(-n).map((r) => `   ${speaker(r)}: ${shown(r).slice(0, 300)}`).join('\n');
+}
 export async function suggestReply(env: Env, c: Contact, now: number): Promise<string | null> {
   if (!env.AI || env.AI_OFF === '1') return null;
   const hist = await env.DB.prepare('SELECT dir, by, kind, body, created_at FROM messages WHERE phone = ? ORDER BY id DESC LIMIT 25').bind(c.phone).all<HistRow>();
   const rows = hist.results.reverse();
   if (!rows.length) return null;
   const messages = buildBrainMessages(c, rows, null, now);
+  const ls = await env.DB.prepare('SELECT context, suggested, sent FROM reply_lessons ORDER BY created_at DESC LIMIT 12').all<Lesson>().catch(() => ({ results: [] as Lesson[] }));
+  messages[0].content += lessonsBlock(ls.results);
   try {
     const out = (await Promise.race([
       env.AI.run(BRAIN_MODEL, { messages, max_tokens: 450, temperature: 0.5, chat_template_kwargs: { enable_thinking: false } }),
@@ -198,7 +219,7 @@ export async function suggestReply(env: Env, c: Contact, now: number): Promise<s
     ])) as { response?: string; choices?: { message?: { content?: string } }[] };
     const raw = out.response ?? out.choices?.[0]?.message?.content ?? '';
     const a = parseBrain(typeof raw === 'string' ? raw : JSON.stringify(raw));
-    const reply = a?.reply.replace(/\s*\n{3,}/g, '\n\n').trim();
+    const reply = a ? fixLinks(a.reply.replace(/\s*\n{3,}/g, '\n\n').trim(), ls.results) : '';
     return reply || null;
   } catch (e) { console.error('suggest failed', e); return null; }
 }
