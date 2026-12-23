@@ -182,10 +182,26 @@ const SHELL_JS = (inbox: boolean) => `
   document.querySelectorAll('[data-copy]').forEach(function(b){b.onclick=function(){navigator.clipboard.writeText(b.getAttribute('data-copy')).then(function(){toast('Copied')});};});
   ${inbox ? `
   var lastNeeds=null;
-  function beep(){try{var a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.18);}catch(_){}}
+  // One short "ding" per new waiting chat. One sound engine for the page (not a new one each time), started on the first tap
+  // (phones only allow sound after a tap), a fade-out so it ends on its own, and a hard stop by timer too: a phone that freezes
+  // the page's clock in the background can otherwise leave the tone playing.
+  var actx=null,lastBeep=0;
+  function ac(){if(!actx){try{actx=new (window.AudioContext||window.webkitAudioContext)();}catch(_){actx=null;}}return actx;}
+  function wake(){var a=ac();if(a&&a.state==='suspended'&&a.resume)a.resume().catch(function(){});}
+  ['pointerdown','keydown','touchstart'].forEach(function(ev){document.addEventListener(ev,wake,{passive:true});});
+  function beep(){
+    var now=Date.now();if(now-lastBeep<4000)return;
+    var a=ac();if(!a||a.state!=='running')return;lastBeep=now;
+    try{var t=a.currentTime,o=a.createOscillator(),g=a.createGain();o.type='sine';
+      o.frequency.setValueAtTime(880,t);o.frequency.setValueAtTime(1320,t+.09);
+      g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.09,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+.24);
+      o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+.26);
+      setTimeout(function(){try{g.gain.value=0;o.stop();}catch(_){}try{o.disconnect();g.disconnect();}catch(_){}},450);
+    }catch(_){}
+  }
   function counts(){fetch('/Ctrl/api/counts').then(function(r){return r.ok?r.json():null}).then(function(j){if(!j)return;var n=j.needs||0;
     document.querySelectorAll('[data-badge=needs]').forEach(function(b){b.textContent=n;b.hidden=!n;});var dd=j.due||0;document.querySelectorAll('[data-badge=due]').forEach(function(b){b.textContent=dd;b.hidden=!dd;});document.getElementById('mdot').style.display=n?'block':'none';
-    if(lastNeeds!==null&&n>lastNeeds){beep();if(window.Notification&&Notification.permission==='granted')new Notification('Hovina: a customer is waiting',{body:n+' chat'+(n>1?'s':'')+' need a reply'});}
+    if(lastNeeds!==null&&n>lastNeeds){beep();if(document.hidden&&window.Notification&&Notification.permission==='granted'){try{new Notification('Hovina: a customer is waiting',{body:n+' chat'+(n>1?'s':'')+' need a reply',tag:'hovina-waiting'});}catch(_){}}}
     lastNeeds=n;document.title=(n?'('+n+') ':'')+document.title.replace(/^\\(\\d+\\) /,'');}).catch(function(){});}
   counts();setInterval(counts,8000);` : ''}
 })();`;
