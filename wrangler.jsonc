@@ -31,6 +31,7 @@
     // WhatsApp Flow "hovina_bot_jobs" (published on the Hovina WhatsApp account): tick boxes for what a bot should do.
     "BOT_JOBS_FLOW_ID": "1176169781520108",
     "META_APP_ID": "984846224198063",
+    "META_ES_CONFIG_ID": "2245136676359535",
     "VAPID_PUBLIC_KEY": "BOpt3LazWSeUhsKi18lR1UG7uUti_jIwYB5CTlfxrX6cbMh_o3iwePzPPjkDkVkBNis-w5ZQNoiwnvX17YLlcZs"
   }
   // Secrets (set in Cloudflare, never here): WHATSAPP_TOKEN, VERIFY_TOKEN, APP_SECRET (optional).
