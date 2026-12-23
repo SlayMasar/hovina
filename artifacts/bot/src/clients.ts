@@ -44,7 +44,8 @@ const CSS = `
 .filters a b{opacity:.6;margin-left:4px}
 .search{display:flex;gap:8px;margin-bottom:12px}.search .in{flex:1}
 .kv{display:grid;grid-template-columns:150px 1fr;gap:8px 14px;font-size:15px}.kv dt{color:var(--mute)}.kv dd{margin:0}
-.cols{display:grid;grid-template-columns:1.2fr 1fr;gap:18px;align-items:start}
+.cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:start}.cols>div{min-width:0}
+.card{min-width:0;overflow-wrap:anywhere}
 .big{font:800 30px 'Bricolage Grotesque',system-ui;letter-spacing:-1px}
 .inline{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.inline .f{margin:0;flex:1;min-width:130px}
 textarea.in{min-height:90px;resize:vertical;font:inherit}
@@ -61,7 +62,7 @@ details.fold[open]>summary::after{transform:rotate(-135deg);margin:4px 4px 0 0}
 details.fold>summary:hover h2{text-decoration:underline;text-underline-offset:3px}
 details.fold>summary:focus-visible{outline:2px solid var(--bronze)}
 .empty{color:var(--mute);padding:18px 6px}
-@media(max-width:860px){.cols{grid-template-columns:1fr}.kv{grid-template-columns:1fr}.kv dt{margin-top:6px}}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.kv{grid-template-columns:1fr}.kv dt{margin-top:6px}}
 `;
 
 // ---------- clients list ----------
@@ -123,7 +124,7 @@ export function clientPage(user: AdminUser, c: ClientRow, sub: (Sub & { client_r
 <label class="perm" style="margin:6px 0 12px"><input type="checkbox" name="notify" value="1"${opts.open24h ? ' checked' : ' disabled'}><div><b>Send them the "payment received" message</b><span>${opts.open24h ? 'For a setup payment it also sends what we need from them. They messaged in the last 24 hours, so WhatsApp allows it.' : 'Not possible now: they have not messaged in the last 24 hours, so WhatsApp only allows templates.'}</span></div></label>
 <button class="btn" type="submit">Record payment</button></form></details>`;
 
-  const infoCard = `<div class="card"><h2>Details</h2><dl class="kv">
+  const infoCard = `<details class="card fold" open><summary><h2>Details</h2><span class="hint">${esc((c.intake_business ?? '').slice(0, 60))}</span></summary><dl class="kv">
 <dt>WhatsApp</dt><dd>+${esc(c.phone)} · <a href="/Ctrl/inbox?c=${c.phone}">open chat</a></dd>
 <dt>Business</dt><dd>${esc(c.intake_business ?? '') || '<span class="muted">Not given</span>'}</dd>
 <dt>Wants</dt><dd>${esc(wants) || '<span class="muted">Not chosen</span>'}</dd>
@@ -133,19 +134,19 @@ export function clientPage(user: AdminUser, c: ClientRow, sub: (Sub & { client_r
 <form method="post" action="/Ctrl/clients/${c.phone}/edit" class="inline" style="margin-top:14px">
 <label class="f"><span>Name</span><input class="in" name="name" value="${esc(c.name ?? '')}"></label>
 <label class="f"><span>Business</span><input class="in" name="business" value="${esc(c.intake_business ?? '')}"></label>
-<button class="btn small ghost" type="submit">Save</button></form></div>`;
+<button class="btn small ghost" type="submit">Save</button></form></details>`;
 
   const ad = (() => { try { return c.ad_ref ? (JSON.parse(c.ad_ref) as { id?: string | null; type?: string | null; headline?: string | null; body?: string | null; url?: string | null; media?: string | null; at?: number }) : null; } catch { return null; } })();
   const fromAd = !!ad || /^ad:/.test(c.source ?? '');
   const sourceLabel = (c.source ?? '').replace(/^ad:\s*/, '').replace(/^link:\s*/, 'Link: ').replace(/^chat:?\s*/, 'Messaged us directly ');
-  const foundCard = `<div class="card"><h2>How they found us</h2><dl class="kv">
+  const foundCard = `<details class="card fold"><summary><h2>How they found us</h2><span class="hint">${fromAd ? '📣 ' + esc(ad?.headline || sourceLabel || 'An ad') : esc(sourceLabel) || 'Messaged us directly'}</span></summary><dl class="kv">
 <dt>Came from</dt><dd>${fromAd ? '📣 <b>A Facebook / Instagram ad</b>' : esc(sourceLabel) || '<span class="muted">Messaged us directly</span>'}</dd>
 ${fromAd ? `<dt>Ad</dt><dd><b>${esc(ad?.headline || sourceLabel || 'Unknown')}</b>${ad?.type ? `<div class="muted">${esc(ad.type === 'ad' ? 'Paid ad' : ad.type === 'post' ? 'Boosted post' : ad.type)}${ad.media ? ' · ' + esc(ad.media) : ''}</div>` : ''}</dd>` : ''}
 ${ad?.body ? `<dt>Ad text</dt><dd class="muted clip" style="white-space:pre-line">${esc(ad.body)}</dd>` : ''}
 ${ad?.id ? `<dt>Ad links</dt><dd><a href="https://adsmanager.facebook.com/adsmanager/manage/ads?act=${AD_ACCOUNT}&selected_ad_ids=${encodeURIComponent(ad.id)}" target="_blank" rel="noopener">Open in Ads Manager</a>${ad.url ? ` · <a href="${esc(ad.url)}" target="_blank" rel="noopener">See the ad</a>` : ''}</dd>` : ''}
 <dt>First message</dt><dd>${opts.stats?.first_text ? `“${esc(opts.stats.first_text.slice(0, 140))}”<div class="muted">${whenTime(c.created_at)}</div>` : whenTime(c.created_at)}</dd>
-${fromAd && !ad ? '<dt></dt><dd class="muted" style="font-size:13px">Which ad exactly is only kept for people who arrived after 23 Dec.</dd>' : ''}
-</dl></div>`;
+${fromAd && !ad ? '<dt></dt><dd class="muted" style="font-size:13px">The exact ad is saved for people who arrive from 23 Dec on.</dd>' : ''}
+</dl></details>`;
   const s = opts.stats;
   const waited = s?.first_team_at && c.created_at ? Math.max(0, s.first_team_at - c.created_at) : null;
   const dur = (ms: number) => (ms < 3600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : ms < 48 * 3600_000 ? `${Math.round(ms / 3600_000)} h` : `${Math.round(ms / 86_400_000)} days`);
@@ -156,21 +157,21 @@ ${fromAd && !ad ? '<dt></dt><dd class="muted" style="font-size:13px">Which ad ex
       return rows.filter(([, k]) => String(j[k] ?? '').trim()).map(([l, k]) => `<b>${l}:</b> ${esc(String(j[k]).slice(0, 200))}`).join('<br>');
     } catch { return ''; }
   })();
-  const activityCard = `<div class="card"><h2>Activity</h2><dl class="kv">
+  const activityCard = `<details class="card fold"><summary><h2>Activity</h2><span class="hint">${s?.n_in ?? 0} from them${s?.last_in_at ? ' · last ' + whenTime(s.last_in_at) : ''}</span></summary><dl class="kv">
 <dt>Messages</dt><dd><b>${s?.n_in ?? 0}</b> from them · ${s?.n_bot ?? 0} from the bot · ${s?.n_team ?? 0} from the team${s?.n_voice ? ` · 🎤 ${s.n_voice} voice note${s.n_voice > 1 ? 's' : ''}` : ''}${s?.n_files ? ` · 📎 ${s.n_files} file${s.n_files > 1 ? 's' : ''}` : ''}</dd>
 <dt>Last message from them</dt><dd>${s?.last_in_at ? whenTime(s.last_in_at) + (opts.open24h ? ' <span class="muted">· you can reply freely (inside 24 h)</span>' : ' <span class="muted">· outside 24 h: only a template can reach them</span>') : '<span class="muted">Never</span>'}</dd>
 <dt>Team first replied</dt><dd>${s?.first_team_at ? `${whenTime(s.first_team_at)}${waited !== null ? ` <span class="muted">· ${dur(waited)} after their first message</span>` : ''}` : '<span class="muted">Not yet</span>'}</dd>
 <dt>Who is answering</dt><dd>${c.mode === 'human' && (c.human_until ?? 0) > opts.now ? '🙋 The team' : '🤖 The bot'}${(c as { status?: string }).status === 'done' ? ' · <span class="muted">chat marked done</span>' : ''}</dd>
 ${aiNotes ? `<dt>What the AI noted</dt><dd class="clip">${aiNotes}</dd>` : ''}
-</dl></div>`;
+</dl></details>`;
 
   const notesCard = `<details class="card fold"${!!(c.notes ?? '').trim() ? ' open' : ''}><summary><h2>Notes</h2><span class="hint">${(c.notes ?? '').trim() ? '' : 'None yet'}</span></summary><p class="sub">Only the team sees these.</p>
 <form method="post" action="/Ctrl/clients/${c.phone}/notes"><textarea class="in" name="notes" placeholder="e.g. Paying $25 a week for 4 weeks. Docs received 18 Dec. SIM: 078...">${esc(c.notes ?? '')}</textarea>
 <div class="acts"><button class="btn small" type="submit">Save notes</button></div></form></details>`;
 
-  const history = `<div class="card" style="padding:8px 8px 4px"><h2 style="padding:10px 10px 0">Payments</h2>${payments.length ? `<div class="tscroll"><table class="tbl"><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>How</th><th>Status</th></tr></thead><tbody>
+  const history = `<details class="card fold"${payments.length ? ' open' : ''}><summary><h2>Payments</h2><span class="hint">${payments.length ? `${payments.length} · ${money(total)} in total` : 'None yet'}</span></summary>${payments.length ? `<div class="tscroll"><table class="tbl"><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>How</th><th>Status</th></tr></thead><tbody>
 ${payments.map((x) => `<tr><td>${whenTime(x.settled_at ?? x.created_at)}</td><td>${esc(KINDS[x.kind] ?? x.kind)}<div class="muted">${esc(planLabel(x.plan))}</div></td><td><b>${money(x.amount)}</b></td><td>${esc(METHODS[x.method] ?? x.method)}${x.ecocash ? `<div class="muted">${esc(local(x.ecocash))}</div>` : ''}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ''}${x.recorded_by ? `<div class="muted">Recorded by ${esc(x.recorded_by)}</div>` : ''}</td><td>${chip(x.status === 'paid' ? { label: 'Paid', cls: 'ok' } : x.status === 'pending' ? { label: 'Waiting', cls: 'wait' } : { label: 'Not paid', cls: 'off' })}</td></tr>`).join('')}
-</tbody></table></div>` : '<p class="empty">No payments yet.</p>'}</div>`;
+</tbody></table></div>` : '<p class="empty">No payments yet.</p>'}</details>`;
 
   const danger = `<details class="card fold"${false ? ' open' : ''}><summary><h2>Other</h2><span class="hint">${'Block or erase'}</span></summary><div class="acts">
 <form method="post" action="/Ctrl/clients/${c.phone}/${c.blocked ? 'unblock' : 'block'}"${c.blocked ? '' : ` data-confirm="Block ${esc(c.name || local(c.phone))}? The bot stops answering them and you get no alerts for them. Their messages still arrive in the inbox."`}><button class="btn small ghost" type="submit">${c.blocked ? 'Unblock' : 'Block (bot ignores them)'}</button></form>
