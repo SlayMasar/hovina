@@ -116,10 +116,13 @@ self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: 'Hovina', body: e.data ? e.data.text() : '' }; }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-    // Already looking at that chat on this device: the page shows it, no drop-down needed.
-    for (var i = 0; i < list.length; i++) {
-      var c = list[i];
-      if (c.focused && c.visibilityState === 'visible' && d.url && c.url.indexOf(d.url) !== -1) return;
+    // Already looking at that exact chat on this device, in front: the page shows it, no drop-down needed.
+    // Anything else (a test, another chat, the inbox list, the screen off) always drops down.
+    var chat = d.tag && d.tag.indexOf('chat-') === 0 ? d.tag.slice(5) : '';
+    for (var i = 0; chat && i < list.length; i++) {
+      var c = list[i], u = null;
+      try { u = new URL(c.url); } catch (_) {}
+      if (u && c.focused && c.visibilityState === 'visible' && u.pathname === '/Ctrl/inbox' && u.searchParams.get('c') === chat) return;
     }
     return self.registration.showNotification(d.title || 'Hovina', {
       body: d.body || 'New message', tag: d.tag || 'hovina', renotify: true,
