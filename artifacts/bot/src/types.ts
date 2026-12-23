@@ -37,4 +37,6 @@ export interface Env {
   BOT_JOBS_FLOW_ID?: string;   // the published WhatsApp Flow with the 'what should the bot do' tick boxes
   BRAIN_OFF?: string;          // '1' turns the brain off (the fixed flow and the old AI answer)
   AI_OFF?: string;             // '1' turns the AI off (the keyword rules still answer)
+  VAPID_PUBLIC_KEY?: string;   // web push: public key (base64url), in wrangler vars
+  VAPID_PRIVATE_KEY?: string;  // secret: web push private key (JSON JWK)
 }

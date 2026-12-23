@@ -1,4 +1,5 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
+import { MANIFEST, SERVICE_WORKER, pushNewMessage, pushTo, type PushSub } from './push';
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
 import { BOT_JOBS, stalePay, EXAMPLES, planOf, setupFee, startPay, INTAKE_NUDGE, intakeNudgeDue, NUDGE_AFTER, planNameOf, plansCarousel, PLANS, WEB_PLANS, aiDecision, decide, monthlyPaidDecision, startMonthlyPay, nudgeAlert, paidAlert, paidDecision, payFailedReplies, teamReplied, type Contact, type Decision, type Incoming } from './logic.ts';
@@ -74,7 +75,7 @@ async function webhook(req: Request, env: Env, ctx: ExecutionContext): Promise<R
       if (v.metadata?.phone_number_id && String(v.metadata.phone_number_id) !== String(env.PHONE_NUMBER_ID)) continue;
       const names: Record<string, string> = {};
       for (const ct of v.contacts ?? []) names[ct.wa_id] = cleanName(ct.profile?.name) ?? '';
-      for (const m of (v.messages ?? []) as WaMessage[]) work.push(onMessage(env, req, m, names[m.from]));
+      for (const m of (v.messages ?? []) as WaMessage[]) work.push(onMessage(env, req, m, names[m.from], ctx));
       for (const s of v.statuses ?? []) {
         work.push(env.DB.prepare('UPDATE messages SET status = ? WHERE wa_id = ?').bind(s.status === 'failed' ? `failed: ${s.errors?.[0]?.title ?? ''}` : s.status, s.id).run());
       }
@@ -149,7 +150,7 @@ export function cleanName(raw?: string | null): string | null {
 const KIND_LABEL: Record<string, string> = { image: '📷 Photo', video: '🎥 Video', 'voice note': '🎤 Voice note', audio: '🎵 Audio', document: '📄', sticker: 'Sticker', order: '🛒', location: '📍 Location' };
 const preview = (kind: string, body: string) => (kind === 'text' || kind === 'button' || kind === 'buttons' ? body : `${KIND_LABEL[kind] ?? `[${kind}]`}${body ? ' ' + body.split('\n')[0] : ''}`).slice(0, 160);
 
-async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): Promise<void> {
+async function onMessage(env: Env, req: Request, m: WaMessage, name?: string, ctx?: ExecutionContext): Promise<void> {
   // Meta can deliver the same message twice: handle each once.
   const fresh = await env.DB.prepare('INSERT OR IGNORE INTO seen (wa_id, at) VALUES (?, ?)').bind(m.id, now()).run();
   if (!fresh.meta?.changes) return;
@@ -192,6 +193,9 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
 
   const c = (await getContact(env, phone))!;
   if (c.blocked) return;                                  // blocked in the admin: logged in the inbox, but no bot reply and no alerts
+  // A drop-down notification on the team's devices (web push), sent alongside the reply, never holding it up.
+  const pushing = pushNewMessage(env, phone, c.name ?? null, preview(d.kind, d.text)).catch((e) => console.warn('push', e));
+  if (ctx) ctx.waitUntil(pushing); else await pushing;
   // "Pay now" on the monthly reminder template: ask for the EcoCash number for this month's fee.
   if (d.kind === 'button' && /^pay now$/i.test(d.text.trim())) {
     const sub = await env.DB.prepare('SELECT * FROM subscriptions WHERE phone = ?').bind(phone).first<Sub>();
@@ -601,6 +605,10 @@ async function ctrl(req: Request, env: Env, url: URL, p: string): Promise<Respon
   if (post && !sameOrigin(req)) return html('Forbidden', 403);
   const ip = req.headers.get('cf-connecting-ip') ?? '';
 
+  // ----- the browser's push helper and the app manifest (no secrets: served signed out) -----
+  if (p === '/Ctrl/sw.js') return new Response(SERVICE_WORKER, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/Ctrl/' } });
+  if (p === '/Ctrl/manifest.webmanifest') return new Response(MANIFEST, { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'public, max-age=3600' } });
+
   // ----- signed-out pages -----
   if (p === '/Ctrl/login') {
     if (!post) {
@@ -805,6 +813,27 @@ async function ctrl(req: Request, env: Env, url: URL, p: string): Promise<Respon
     const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM contacts WHERE status = 'open' AND mode = 'human' AND last_human_at < last_in_at").first<{ n: number }>();
     const due = can(user, 'clients') ? await env.DB.prepare('SELECT COUNT(*) AS n FROM subscriptions WHERE paid_until <= ?').bind(now() + SOON).first<{ n: number }>() : null;
     return json({ needs: r?.n ?? 0, due: due?.n ?? 0 });
+  }
+  if (p === '/Ctrl/api/push' && !post) return json({ key: env.VAPID_PUBLIC_KEY ?? null });
+  if (p === '/Ctrl/api/push' && post) {
+    const no = need('inbox'); if (no) return no;
+    const b = (await req.json().catch(() => ({}))) as { action?: string; endpoint?: string; keys?: { p256dh?: string; auth?: string }; device?: string };
+    const ep = String(b.endpoint ?? '');
+    if (!/^https:\/\/[^\s]+$/.test(ep) || ep.length > 1000) return json({ error: 'Bad subscription' }, 400);
+    if (b.action === 'off') {
+      await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?').bind(ep, user.id).run();
+      return json({ ok: true });
+    }
+    if (b.action === 'test') {
+      const rows = await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_subs WHERE endpoint = ? AND user_id = ?').bind(ep, user.id).all<PushSub>();
+      if (!rows.results.length) return json({ error: 'Not turned on on this device' }, 404);
+      return json(await pushTo(env, rows.results, { title: 'Hovina', body: 'Notifications are on ✅ New messages will show up like this.', url: '/Ctrl/inbox', tag: 'hovina-test' }));
+    }
+    const k = b.keys ?? {};
+    if (!k.p256dh || !k.auth || k.p256dh.length > 200 || k.auth.length > 100) return json({ error: 'Bad subscription' }, 400);
+    await env.DB.prepare('INSERT INTO push_subs (endpoint, user_id, p256dh, auth, device, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device')
+      .bind(ep, user.id, k.p256dh, k.auth, String(b.device ?? '').slice(0, 120) || null, now()).run();
+    return json({ ok: true });
   }
   if (p.startsWith('/Ctrl/api/')) {
     const no = need('inbox'); if (no) return no;

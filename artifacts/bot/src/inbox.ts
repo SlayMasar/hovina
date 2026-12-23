@@ -12,6 +12,7 @@ main.inbox-main{padding:22px 26px}
 .lp-h{padding:18px 18px 10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .lp-h h1{font:800 26px 'Bricolage Grotesque',system-ui;letter-spacing:-.8px}
 .icon-btn{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--white);display:grid;place-items:center;cursor:pointer;color:var(--ink);flex:none}
+.icon-btn.bell-off{width:auto;padding:0 12px;gap:6px;display:inline-flex;align-items:center;font:600 13px 'DM Sans';background:var(--sand);border-color:var(--sand);color:var(--ink)}.icon-btn.bell-off[hidden]{display:none}.icon-btn.bell-off svg{width:17px;height:17px}
 .icon-btn svg{width:19px;height:19px}
 .icon-btn:hover{background:#f6f2ea}
 .seg{display:flex;gap:2px;margin:0 18px;padding:4px;background:#ece7dd;border-radius:14px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
@@ -256,10 +257,10 @@ function api(path,body){return fetch('/Ctrl/api/'+path,body?{method:'POST',heade
 
 var root=$('#ib'),st={f:'needs',c:null,q:'',rows:[],now:Date.now(),lastId:0,contact:null};
 var u=new URLSearchParams(location.search);st.f=u.get('f')||'needs';st.c=(u.get('c')||'').replace(/\D/g,'')||null;
-root.innerHTML='<section class="lp"><div class="lp-h"><h1>Inbox</h1><button class="icon-btn" id="bell" title="Alerts" hidden>'+I.bell+'</button></div>'+
+root.innerHTML='<section class="lp"><div class="lp-h"><h1>Inbox</h1><button class="icon-btn bell-off" id="bell" title="Turn on notifications" hidden>'+I.bell+'<span>Notify me</span></button></div>'+
  '<div class="seg" id="seg"></div><label class="search">'+I.search+'<input id="q" type="search" placeholder="Search name, number or message"></label><div class="rows" id="rows"></div></section>'+
  '<section class="cp" id="cp"></section>';
-if(window.Notification&&Notification.permission==='default'){var bell=$('#bell');bell.hidden=false;bell.onclick=function(){Notification.requestPermission().then(function(){bell.hidden=true;toast('Alerts are on while the admin is open');});};}
+(function(){var bell=$('#bell');if(!bell||!window.hvPush)return;function st(){bell.hidden=window.hvPush.on||window.hvPush.blocked;}bell.onclick=function(){window.hvPush.turnOn();};document.addEventListener('hvpush',st);st();})();
 $('#q').oninput=function(){st.q=this.value.trim().toLowerCase();drawList();};
 
 function url(){var q=new URLSearchParams();if(st.f!=='needs')q.set('f',st.f);if(st.c)q.set('c',st.c);return '/Ctrl/inbox'+(q.toString()?'?'+q:'');}

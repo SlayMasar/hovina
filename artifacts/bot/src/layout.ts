@@ -25,6 +25,13 @@ button,input,select,textarea{font:inherit;color:inherit}
 .nav a .badge{margin-left:auto;background:var(--green);color:#fff;font:700 12px/20px 'DM Sans';min-width:22px;height:20px;border-radius:99px;text-align:center;padding:0 6px}
 .nav a.on .badge{background:var(--ink);color:var(--sand)}
 .me{border-top:1px solid rgba(243,240,232,.12);padding:14px 8px 0;display:flex;align-items:center;gap:10px}
+.push{margin:0 4px 12px;display:flex;align-items:center;gap:8px;font:500 13px 'DM Sans';color:rgba(243,240,232,.8)}.push[hidden]{display:none}
+.push button{border:1px solid rgba(243,240,232,.25);background:none;color:inherit;border-radius:99px;padding:6px 11px;font:600 12.5px 'DM Sans';cursor:pointer;white-space:nowrap}
+.push button.main{flex:1;text-align:left}.push.on button.main{border-color:rgba(29,170,97,.6);color:#9be3bd}
+.inbox-main>.pushbar{display:none}
+.pushbar{display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--paper);border-radius:16px;padding:12px 14px;margin:0 0 16px;font:500 14px/1.4 'DM Sans'}.pushbar[hidden]{display:none}
+.pushbar p{flex:1;margin:0}.pushbar .btn{background:var(--sand);border-color:var(--sand);color:var(--ink);padding:8px 14px;font-size:14px}
+.pushbar .x{border:0;background:none;color:rgba(243,240,232,.6);font-size:20px;line-height:1;cursor:pointer;padding:4px}
 .av{flex:none;width:38px;height:38px;border-radius:50%;background:var(--sand);color:var(--ink);display:grid;place-items:center;font:800 16px 'Bricolage Grotesque',system-ui}
 .me .who{min-width:0;flex:1}
 .me .who b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -108,7 +115,7 @@ label.f small{display:block;color:var(--mute);font-size:13px;margin-top:5px}
 export const FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=DM+Mono:wght@500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">';
 
 export const head = (title: string, extraCss = '') =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#0A2A2F">
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#0A2A2F"><link rel="manifest" href="/Ctrl/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>${esc(title)} · Hovina Admin</title>${FONTS}<style>${CSS}${extraCss}</style></head>`;
 
 const I = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -153,9 +160,10 @@ export function page(opts: { user: AdminUser; title: string; active: string; bod
 <aside class="side" id="side">
   <div class="brand"><a class="logo" href="/Ctrl" style="color:var(--paper)">Hovina<i></i></a><small>Admin</small></div>
   <nav class="nav">${nav}</nav>
+  ${can(u, 'inbox') ? '<div class="push" id="push" hidden><button type="button" class="main" id="push-main"></button><button type="button" id="push-off" hidden>Turn off</button></div>' : ''}
   <div class="me"><div class="av">${esc(initial)}</div><div class="who"><b>${esc(u.name)}</b><span>${u.role === 'owner' ? 'Owner' : 'Team'}</span></div><a href="/Ctrl/logout">Log out</a></div>
 </aside>
-<main${opts.mainClass ? ` class="${opts.mainClass}"` : ''}>${opts.bare ? opts.body : `<div class="ph"><div><h1>${esc(opts.title)}</h1>${opts.intro ? `<p>${opts.intro}</p>` : ''}</div>${opts.actions ?? ''}</div>${opts.body}`}</main>
+<main${opts.mainClass ? ` class="${opts.mainClass}"` : ''}>${can(u, 'inbox') ? '<div class="pushbar" id="pushbar" hidden><p id="pushbar-t">Get a drop-down notification on this device for every new message, even with the browser closed.</p><button type="button" class="btn" id="pushbar-on">Turn on</button><button type="button" class="x" id="pushbar-x" aria-label="Not now">×</button></div>' : ''}${opts.bare ? opts.body : `<div class="ph"><div><h1>${esc(opts.title)}</h1>${opts.intro ? `<p>${opts.intro}</p>` : ''}</div>${opts.actions ?? ''}</div>${opts.body}`}</main>
 </div>
 <div id="toast"></div>
 <div class="modal" id="confirm"><div class="box"><p id="confirm-q"></p><div class="acts"><button class="btn ghost" type="button" id="confirm-no">Cancel</button><button class="btn" type="button" id="confirm-yes">Yes</button></div></div></div>
@@ -201,7 +209,53 @@ const SHELL_JS = (inbox: boolean) => `
   }
   function counts(){fetch('/Ctrl/api/counts').then(function(r){return r.ok?r.json():null}).then(function(j){if(!j)return;var n=j.needs||0;
     document.querySelectorAll('[data-badge=needs]').forEach(function(b){b.textContent=n;b.hidden=!n;});var dd=j.due||0;document.querySelectorAll('[data-badge=due]').forEach(function(b){b.textContent=dd;b.hidden=!dd;});document.getElementById('mdot').style.display=n?'block':'none';
-    if(lastNeeds!==null&&n>lastNeeds){beep();if(document.hidden&&window.Notification&&Notification.permission==='granted'){try{new Notification('Hovina: a customer is waiting',{body:n+' chat'+(n>1?'s':'')+' need a reply',tag:'hovina-waiting'});}catch(_){}}}
+    if(lastNeeds!==null&&n>lastNeeds){beep();if(document.hidden&&!window.__pushOn&&window.Notification&&Notification.permission==='granted'){try{new Notification('Hovina: a customer is waiting',{body:n+' chat'+(n>1?'s':'')+' need a reply',tag:'hovina-waiting'});}catch(_){}}}
     lastNeeds=n;document.title=(n?'('+n+') ':'')+document.title.replace(/^\\(\\d+\\) /,'');}).catch(function(){});}
-  counts();setInterval(counts,8000);` : ''}
+  counts();setInterval(counts,8000);
+  // Drop-down notifications (web push): work with the browser closed, one per new message.
+  (function(){
+    var box=document.getElementById('push'),main=document.getElementById('push-main'),off=document.getElementById('push-off'),
+        bar=document.getElementById('pushbar'),barT=document.getElementById('pushbar-t'),barOn=document.getElementById('pushbar-on');
+    if(!box||!bar)return;
+    var ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    var installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+    var ok='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+    var reg=null,sub=null,busy=false;
+    window.hvPush={on:false,blocked:false,turnOn:function(){turnOn()}};
+    function hide(){try{return localStorage.getItem('hv-push-later')==='1'}catch(_){return false}}
+    if(!ok){
+      if(ios&&!installed&&!hide()){barT.textContent='To get notifications on iPhone: tap Share, then "Add to Home Screen", and open Hovina from there.';barOn.hidden=true;bar.hidden=false;}
+      return;
+    }
+    function u8(s){s=s.replace(/-/g,'+').replace(/_/g,'/');var r=atob(s+'==='.slice((s.length+3)%4)),a=new Uint8Array(r.length);for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;}
+    function send(action,s){var j=s.toJSON();return fetch('/Ctrl/api/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:action,endpoint:j.endpoint,keys:j.keys,device:navigator.userAgent.slice(0,120)})}).then(function(r){return r.json()});}
+    function ui(){
+      var on=!!sub&&Notification.permission==='granted';window.__pushOn=on;
+      box.hidden=false;box.classList.toggle('on',on);off.hidden=!on;
+      main.textContent=on?'🔔 Notifications on · test':(Notification.permission==='denied'?'🔕 Notifications blocked':'🔕 Turn on notifications');
+      bar.hidden=on||hide()||Notification.permission==='denied';
+      window.hvPush.on=on;window.hvPush.blocked=Notification.permission==='denied';document.dispatchEvent(new Event('hvpush'));
+    }
+    function turnOn(){
+      if(busy)return;busy=true;
+      Notification.requestPermission().then(function(p){
+        if(p!=='granted'){toast('Notifications are blocked for this site. Allow them in the browser’s site settings, then try again.');return null;}
+        return fetch('/Ctrl/api/push').then(function(r){return r.json()}).then(function(j){
+          if(!j.key){toast('Notifications are not set up on the server yet.');return null;}
+          return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(j.key)});
+        });
+      }).then(function(s){if(!s)return;sub=s;return send('on',s).then(function(){return send('test',s)}).then(function(){toast('Notifications are on. A test one is on its way.')});})
+      .catch(function(){toast('Could not turn notifications on. In a private (incognito) tab they never work: open the admin in a normal tab and try again.')}).then(function(){busy=false;ui();});
+    }
+    navigator.serviceWorker.register('/Ctrl/sw.js',{scope:'/Ctrl/'}).then(function(r){reg=r;return r.pushManager.getSubscription();})
+      .then(function(s){sub=s;if(s&&Notification.permission==='granted')send('on',s).catch(function(){});ui();}).catch(function(){});
+    main.onclick=function(){
+      if(sub&&Notification.permission==='granted'){send('test',sub).then(function(j){toast(j&&j.sent?'Test sent. It should drop down in a moment.':'The test did not go through. Turn notifications off and on again.');});}
+      else if(Notification.permission==='denied'){toast('Notifications are blocked for this site. Allow them in the browser’s site settings.');}
+      else turnOn();
+    };
+    barOn.onclick=turnOn;
+    document.getElementById('pushbar-x').onclick=function(){try{localStorage.setItem('hv-push-later','1')}catch(_){}bar.hidden=true;};
+    off.onclick=function(){if(!sub)return;var s=sub;send('off',s).catch(function(){}).then(function(){return s.unsubscribe()}).then(function(){sub=null;ui();toast('Notifications are off on this device.');});};
+  })();` : ''}
 })();`;
