@@ -126,7 +126,7 @@ self.addEventListener('push', function (e) {
     }
     return self.registration.showNotification(d.title || 'Hovina', {
       body: d.body || 'New message', tag: d.tag || 'hovina', renotify: true,
-      icon: '/icon-192.png', data: { url: d.url || '/Ctrl/inbox' }, vibrate: [120, 60, 120],
+      icon: '/icon-192.png', badge: '/badge-96.png', data: { url: d.url || '/Ctrl/inbox' }, vibrate: [120, 60, 120],
     });
   }));
 });
