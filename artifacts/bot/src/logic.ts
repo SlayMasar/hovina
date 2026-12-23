@@ -46,6 +46,7 @@ export interface Contact {
   last_dir?: string | null;     // who wrote last: 'in' (them) or 'out' (us)
   last_in_at?: number | null;   // their last message (WhatsApp's 24-hour window runs from it)
   brain_notes?: string | null;
+  ad_ref?: string | null;              // JSON: the Click-to-WhatsApp ad they first came from
   pinned_at?: number | null;      // pinned to the top of the inbox list  // the brain's notes card about this customer (JSON: business, need, plan, worries)
 }
 

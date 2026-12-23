@@ -10,7 +10,7 @@ import { HELP, SOON, addMonth, harareDate, parseTeamCommand, planMonthly, planNa
 /** The approved WhatsApp template that reminds a client about their monthly fee (has a "Pay now" quick reply). */
 export const REMINDER_TEMPLATE = 'hovina_monthly_reminder';
 import { fetchMedia, markRead, sendFile, sendReply, sendTemplate, sendText, validSignature } from './wa.ts';
-import { KINDS, METHODS, clientPage, clientsPage, paymentsCsv, paymentsPage, subsPage, type ClientRow, type Payment } from './clients.ts';
+import { KINDS, METHODS, clientPage, clientsPage, paymentsCsv, paymentsPage, subsPage, type ClientRow, type ClientStats, type Payment } from './clients.ts';
 import { PERM_KEYS, can, checkPassword, clearCookie, currentUser, endSession, hashPassword, passwordProblem, permsOf, randomToken, recordFailure, startSession, tooManyAttempts, userCount, type AdminUser } from './auth.ts';
 import { inboxPage } from './inbox.ts';
 import { accountPage, dashboardPage, linksPage, loginPage, messagePage, setPasswordPage, teamPage } from './pages.ts';
@@ -54,7 +54,7 @@ interface WaMessage {
   audio?: { id: string }; video?: { id: string; caption?: string }; sticker?: { id: string };
   location?: { latitude: number; longitude: number; name?: string; address?: string };
   order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id: string; quantity?: number }[] };
-  referral?: { headline?: string; body?: string; source_url?: string; source_type?: string };
+  referral?: { headline?: string; body?: string; source_url?: string; source_type?: string; source_id?: string; media_type?: string; ctwa_clid?: string };
 }
 
 async function webhook(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -180,6 +180,12 @@ async function onMessage(env: Env, req: Request, m: WaMessage, name?: string): P
 
   await env.DB.prepare('INSERT OR IGNORE INTO contacts (phone, name, created_at) VALUES (?, ?, ?)').bind(phone, name || null, t).run();
   await env.DB.prepare('UPDATE contacts SET name = ? WHERE phone = ?').bind(name || null, phone).run();
+  // The first ad they came from, kept for their profile page (which ad, what it said, when).
+  if (m.referral) {
+    const r = m.referral;
+    const ref = JSON.stringify({ id: r.source_id ?? null, type: r.source_type ?? null, headline: r.headline ?? null, body: (r.body ?? '').slice(0, 600) || null, url: r.source_url ?? null, media: r.media_type ?? null, at: t });
+    await env.DB.prepare('UPDATE contacts SET ad_ref = ? WHERE phone = ? AND ad_ref IS NULL').bind(ref, phone).run();
+  }
   const d = describe(m);
   await logMessage(env, phone, 'in', 'customer', d.kind, d.text, { media: d.media, wa_id: m.id });
   await markRead(env, m.id);
@@ -371,7 +377,17 @@ async function clientsAdmin(req: Request, env: Env, url: URL, p: string, user: A
   if (!action) {
     const pays = await env.DB.prepare('SELECT * FROM payments WHERE phone = ? ORDER BY COALESCE(settled_at, created_at) DESC LIMIT 100').bind(phone).all<Payment>();
     const lastIn = (c as unknown as { last_in_at?: number }).last_in_at ?? 0;
-    return html(clientPage(user, c, sub, pays.results, { now: t, open24h: t - lastIn < 24 * 3600_000, template: REMINDER_TEMPLATE }));
+    const stats = await env.DB.prepare(`SELECT
+        SUM(CASE WHEN dir = 'in' THEN 1 ELSE 0 END) AS n_in,
+        SUM(CASE WHEN dir = 'out' AND by IN ('bot', 'brain', 'system') THEN 1 ELSE 0 END) AS n_bot,
+        SUM(CASE WHEN dir = 'out' AND by NOT IN ('bot', 'brain', 'system') THEN 1 ELSE 0 END) AS n_team,
+        SUM(CASE WHEN dir = 'in' AND kind = 'voice note' THEN 1 ELSE 0 END) AS n_voice,
+        SUM(CASE WHEN dir = 'in' AND kind IN ('image', 'document', 'video') THEN 1 ELSE 0 END) AS n_files,
+        MIN(CASE WHEN dir = 'out' AND by NOT IN ('bot', 'brain', 'system') THEN created_at END) AS first_team_at,
+        MAX(CASE WHEN dir = 'in' THEN created_at END) AS last_in_at,
+        (SELECT body FROM messages WHERE phone = ?1 AND dir = 'in' ORDER BY id LIMIT 1) AS first_text
+      FROM messages WHERE phone = ?1`).bind(phone).first<ClientStats>();
+    return html(clientPage(user, c, sub, pays.results, { now: t, open24h: t - lastIn < 24 * 3600_000, template: REMINDER_TEMPLATE, stats: stats ?? undefined }));
   }
   if (!post) return redirect(here);
   const f = await form(req);

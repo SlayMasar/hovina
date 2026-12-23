@@ -7,6 +7,10 @@ import { esc, page } from './layout.ts';
 import { SOON, harareDate, planName, type Sub } from './subs.ts';
 
 export interface Payment { id: number; phone: string; plan: string; amount: number; ecocash: string | null; reference: string | null; status: string; created_at: number; settled_at: number | null; kind: string; method: string; note: string | null; recorded_by: string | null; name?: string | null }
+/** Counts from their chat, for the profile page. */
+export interface ClientStats { n_in: number | null; n_bot: number | null; n_team: number | null; n_voice: number | null; n_files: number | null; first_team_at: number | null; last_in_at: number | null; first_text: string | null }
+/** Hovina's Meta ad account, for the "open in Ads Manager" link. */
+const AD_ACCOUNT = '1127925006663243';
 export type ClientRow = Contact & { last_at?: number; last_text?: string | null; sub_plan?: string | null; sub_monthly?: number | null; sub_until?: number | null; paid_total?: number | null };
 
 const money = (n: number | null | undefined) => '$' + (Number(n ?? 0)).toFixed(2).replace(/\.00$/, '');
@@ -67,7 +71,7 @@ ${rows.map((c) => `<tr><td><a href="/Ctrl/clients/${c.phone}"><b>${esc(c.name ||
 }
 
 // ---------- one client ----------
-export function clientPage(user: AdminUser, c: ClientRow, sub: (Sub & { client_reminded_at?: number | null }) | null, payments: Payment[], opts: { now: number; open24h: boolean; template: string }): string {
+export function clientPage(user: AdminUser, c: ClientRow, sub: (Sub & { client_reminded_at?: number | null }) | null, payments: Payment[], opts: { now: number; open24h: boolean; template: string; stats?: ClientStats }): string {
   const st = clientStatus({ ...c, sub_until: sub?.paid_until ?? null }, opts.now);
   const wants = (() => { try { return (JSON.parse(c.intake_wants || '[]') as string[]).join(', '); } catch { return ''; } })();
   const planOpts = (sel?: string | null, withCustom = true) => allPlans.map((p) => `<option value="${p.id}"${p.id === sel ? ' selected' : ''}>${esc(p.name)} (${esc(p.price)})</option>`).join('') + (withCustom ? `<option value="custom"${sel === 'custom' ? ' selected' : ''}>Custom / other</option>` : '');
@@ -113,13 +117,40 @@ export function clientPage(user: AdminUser, c: ClientRow, sub: (Sub & { client_r
 <dt>Wants</dt><dd>${esc(wants) || '<span class="muted">Not chosen</span>'}</dd>
 <dt>Suggested plan</dt><dd>${esc(planLabel(c.intake_plan)) || '<span class="muted">None</span>'}</dd>
 <dt>Chose</dt><dd>${esc(planLabel(c.intake_chosen ?? c.pay_plan)) || '<span class="muted">Nothing yet</span>'}</dd>
-<dt>Came from</dt><dd>${esc(c.source ?? '') || '<span class="muted">Unknown</span>'}</dd>
-<dt>First message</dt><dd>${when(c.created_at)}</dd>
 <dt>Paid in total</dt><dd><b>${money(total)}</b></dd></dl>
 <form method="post" action="/Ctrl/clients/${c.phone}/edit" class="inline" style="margin-top:14px">
 <label class="f"><span>Name</span><input class="in" name="name" value="${esc(c.name ?? '')}"></label>
 <label class="f"><span>Business</span><input class="in" name="business" value="${esc(c.intake_business ?? '')}"></label>
 <button class="btn small ghost" type="submit">Save</button></form></div>`;
+
+  const ad = (() => { try { return c.ad_ref ? (JSON.parse(c.ad_ref) as { id?: string | null; type?: string | null; headline?: string | null; body?: string | null; url?: string | null; media?: string | null; at?: number }) : null; } catch { return null; } })();
+  const fromAd = !!ad || /^ad:/.test(c.source ?? '');
+  const sourceLabel = (c.source ?? '').replace(/^ad:\s*/, '').replace(/^link:\s*/, 'Link: ').replace(/^chat:?\s*/, 'Messaged us directly ');
+  const foundCard = `<div class="card"><h2>How they found us</h2><dl class="kv">
+<dt>Came from</dt><dd>${fromAd ? '📣 <b>A Facebook / Instagram ad</b>' : esc(sourceLabel) || '<span class="muted">Messaged us directly</span>'}</dd>
+${fromAd ? `<dt>Ad</dt><dd><b>${esc(ad?.headline || sourceLabel || 'Unknown')}</b>${ad?.type ? `<div class="muted">${esc(ad.type === 'ad' ? 'Paid ad' : ad.type === 'post' ? 'Boosted post' : ad.type)}${ad.media ? ' · ' + esc(ad.media) : ''}</div>` : ''}</dd>` : ''}
+${ad?.body ? `<dt>Ad text</dt><dd class="muted" style="white-space:pre-line">${esc(ad.body.length > 140 ? ad.body.slice(0, 140) + '…' : ad.body)}</dd>` : ''}
+${ad?.id ? `<dt>Ad links</dt><dd><a href="https://adsmanager.facebook.com/adsmanager/manage/ads?act=${AD_ACCOUNT}&selected_ad_ids=${encodeURIComponent(ad.id)}" target="_blank" rel="noopener">Open in Ads Manager</a>${ad.url ? ` · <a href="${esc(ad.url)}" target="_blank" rel="noopener">See the ad</a>` : ''}</dd>` : ''}
+<dt>First message</dt><dd>${opts.stats?.first_text ? `“${esc(opts.stats.first_text.slice(0, 140))}”<div class="muted">${whenTime(c.created_at)}</div>` : whenTime(c.created_at)}</dd>
+${fromAd && !ad ? '<dt></dt><dd class="muted" style="font-size:13px">Which ad exactly is only kept for people who arrived after 23 Dec.</dd>' : ''}
+</dl></div>`;
+  const s = opts.stats;
+  const waited = s?.first_team_at && c.created_at ? Math.max(0, s.first_team_at - c.created_at) : null;
+  const dur = (ms: number) => (ms < 3600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : ms < 48 * 3600_000 ? `${Math.round(ms / 3600_000)} h` : `${Math.round(ms / 86_400_000)} days`);
+  const aiNotes = (() => {
+    try {
+      const j = JSON.parse(c.brain_notes || '{}') as Record<string, unknown>;
+      const rows: [string, string][] = [['Business', 'business'], ['Needs', 'need'], ['Leaning to', 'plan'], ['Worries', 'worries']];
+      return rows.filter(([, k]) => String(j[k] ?? '').trim()).map(([l, k]) => `<b>${l}:</b> ${esc(String(j[k]).slice(0, 200))}`).join('<br>');
+    } catch { return ''; }
+  })();
+  const activityCard = `<div class="card"><h2>Activity</h2><dl class="kv">
+<dt>Messages</dt><dd><b>${s?.n_in ?? 0}</b> from them · ${s?.n_bot ?? 0} from the bot · ${s?.n_team ?? 0} from the team${s?.n_voice ? ` · 🎤 ${s.n_voice} voice note${s.n_voice > 1 ? 's' : ''}` : ''}${s?.n_files ? ` · 📎 ${s.n_files} file${s.n_files > 1 ? 's' : ''}` : ''}</dd>
+<dt>Last message from them</dt><dd>${s?.last_in_at ? whenTime(s.last_in_at) + (opts.open24h ? ' <span class="muted">· you can reply freely (inside 24 h)</span>' : ' <span class="muted">· outside 24 h: only a template can reach them</span>') : '<span class="muted">Never</span>'}</dd>
+<dt>Team first replied</dt><dd>${s?.first_team_at ? `${whenTime(s.first_team_at)}${waited !== null ? ` <span class="muted">· ${dur(waited)} after their first message</span>` : ''}` : '<span class="muted">Not yet</span>'}</dd>
+<dt>Who is answering</dt><dd>${c.mode === 'human' && (c.human_until ?? 0) > opts.now ? '🙋 The team' : '🤖 The bot'}${(c as { status?: string }).status === 'done' ? ' · <span class="muted">chat marked done</span>' : ''}</dd>
+${aiNotes ? `<dt>What the AI noted</dt><dd>${aiNotes}</dd>` : ''}
+</dl></div>`;
 
   const notesCard = `<div class="card"><h2>Notes</h2><p class="sub">Only the team sees these.</p>
 <form method="post" action="/Ctrl/clients/${c.phone}/notes"><textarea class="in" name="notes" placeholder="e.g. Paying $25 a week for 4 weeks. Docs received 18 Dec. SIM: 078...">${esc(c.notes ?? '')}</textarea>
@@ -134,7 +165,7 @@ ${payments.map((x) => `<tr><td>${whenTime(x.settled_at ?? x.created_at)}</td><td
 <form method="post" action="/Ctrl/clients/${c.phone}/erase" data-confirm="Erase ${esc(c.name || local(c.phone))}'s chat history and details for good? Their payment records are kept for your accounts, without the number. This can't be undone."><button class="btn small danger" type="submit">Erase their data</button></form></div>
 <p class="muted" style="margin-top:8px;font-size:13px">Erase is for someone who asks you to delete their information.</p></div>`;
 
-  const body = `<div class="cols"><div style="display:grid;gap:18px">${subCard}${payCard}${history}</div><div style="display:grid;gap:18px">${infoCard}${notesCard}${danger}</div></div>`;
+  const body = `<div class="cols"><div style="display:grid;gap:18px">${subCard}${payCard}${history}</div><div style="display:grid;gap:18px">${foundCard}${infoCard}${activityCard}${notesCard}${danger}</div></div>`;
   return page({ user, title: c.name || local(c.phone), active: '/Ctrl/clients', intro: `${chip(st)} · +${esc(c.phone)}`, actions: `<div class="acts"><a class="btn ghost" href="/Ctrl/clients">All clients</a><a class="btn sand" href="/Ctrl/inbox?c=${c.phone}">Chat</a></div>`, body, extraCss: CSS });
 }
 
