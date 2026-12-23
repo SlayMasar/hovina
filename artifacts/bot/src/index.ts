@@ -1,4 +1,6 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
+import { page } from './layout.ts';
+import { connectPage, connectionsBody, finishConnect, type Connection } from './connect.ts';
 import { MANIFEST, SERVICE_WORKER, pushNewMessage, pushTo, type PushSub } from './push';
 import type { Env, ExecutionContext } from './types.ts';
 import type { Reply } from './logic.ts';
@@ -30,6 +32,13 @@ export default {
       if (p === '/webhook') return await webhook(req, env, ctx);
       if (p === '/catalog.csv') return new Response(catalogCsv(), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
       if (p === '/Ctrl' || p.startsWith('/Ctrl/')) return await ctrl(req, env, url, p);
+      if (p === '/connect') return html(connectPage(env, (url.searchParams.get('c') ?? '').replace(/\D/g, '').slice(0, 15)));
+      if (p === '/connect/done' && req.method === 'POST') {
+        if (!sameOrigin(req)) return json({ ok: false, error: 'Forbidden' }, 403);
+        const r = await finishConnect(env, (await req.json().catch(() => ({}))) as never);
+        if (r.ok) ctx.waitUntil(announceConnection(env, r).catch((e) => console.warn('connect alert', e)));
+        return json(r.ok ? { ok: true, number: r.number } : { ok: false, error: r.error }, r.ok ? 200 : 400);
+      }
     } catch (e) {
       console.error('error', p, e);
       return json({ error: 'Something went wrong' }, 500);
@@ -557,6 +566,14 @@ async function alertTeam(env: Env, req: Request, phone: string, c: Contact & { a
   for (const o of await alertPhones(env)) if (o !== phone) await sendText(env, o, body).catch(() => null);
 }
 
+/** A client finished /connect: tell the team on WhatsApp and with a drop-down notification. */
+async function announceConnection(env: Env, r: { number?: string; name?: string; waba?: string }): Promise<void> {
+  const body = `🔗 WhatsApp connected: ${r.name || 'a client'}${r.number ? ` (${r.number})` : ''}\nSee it in the admin: https://hovina.co.zw/Ctrl/connect`;
+  for (const o of await alertPhones(env)) await sendText(env, o, body).catch(() => null);
+  const subs = await env.DB.prepare("SELECT s.endpoint, s.p256dh, s.auth FROM push_subs s JOIN admin_users u ON u.id = s.user_id WHERE u.is_active = 1").all<PushSub>();
+  if (subs.results.length) await pushTo(env, subs.results, { title: '🔗 WhatsApp connected', body: `${r.name || 'A client'}${r.number ? ` · ${r.number}` : ''}`, url: '/Ctrl/connect', tag: 'hovina-connect' });
+}
+
 /** Who gets WhatsApp alerts: active team members with a number who can use the inbox (the owner's number if nobody yet). */
 async function alertPhones(env: Env): Promise<string[]> {
   const rows = await env.DB.prepare('SELECT * FROM admin_users WHERE is_active = 1 AND phone IS NOT NULL AND password_hash IS NOT NULL').all<AdminUser>();
@@ -701,6 +718,11 @@ async function ctrl(req: Request, env: Env, url: URL, p: string): Promise<Respon
   if (p === '/Ctrl/inbox') return need('inbox') ?? html(inboxPage(user));
   if (p.startsWith('/Ctrl/media/')) return need('inbox') ?? fetchMedia(env, decodeURIComponent(p.slice(12)));
 
+  if (p === '/Ctrl/connect') {
+    const no = need('clients'); if (no) return no;
+    const rows = await env.DB.prepare('SELECT * FROM wa_connections ORDER BY created_at DESC').all<Connection>();
+    return html(page({ user, title: 'Connected WhatsApp numbers', active: '/Ctrl/connect', intro: 'Clients who linked their own WhatsApp to Hovina through the connect page.', body: connectionsBody(rows.results, `${base(req)}/connect`) }));
+  }
   if (p === '/Ctrl/links') {
     const no = need('ad_links'); if (no) return no;
     const rows = await env.DB.prepare("SELECT COALESCE(source, 'other') AS source, COUNT(*) AS n FROM contacts WHERE lead = 1 GROUP BY source ORDER BY n DESC").all<{ source: string; n: number }>();

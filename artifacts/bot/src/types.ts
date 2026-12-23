@@ -39,4 +39,7 @@ export interface Env {
   AI_OFF?: string;             // '1' turns the AI off (the keyword rules still answer)
   VAPID_PUBLIC_KEY?: string;   // web push: public key (base64url), in wrangler vars
   VAPID_PRIVATE_KEY?: string;  // secret: web push private key (JSON JWK)
+  META_APP_ID?: string;        // the Hovina Meta app, for the /connect page (Embedded Signup)
+  META_ES_CONFIG_ID?: string;  // Facebook Login for Business configuration id (WhatsApp Embedded Signup)
+  CONNECT_KEY?: string;        // secret: AES key (base64, 32 bytes) for clients' tokens
 }
