@@ -53,6 +53,9 @@ main.inbox-main{padding:22px 26px}
 .ch .back{display:none}
 .ch .av{width:40px;height:40px;font-size:15px}
 .ch .who{flex:1;min-width:0}
+.ch .who-link{display:flex;align-items:center;gap:12px;flex:1;min-width:0;color:inherit;text-decoration:none;border-radius:12px;margin:-4px;padding:4px}
+.ch .who-link:hover .who b{text-decoration:underline}
+.ch .who-link:focus-visible{outline:2px solid var(--bronze)}
 .ch .who b{display:block;font:700 16px 'DM Sans';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ch .who span{display:block;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .mode{flex:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--white);border-radius:99px;padding:6px 11px;font:600 12.5px 'DM Sans';cursor:pointer;white-space:nowrap}
@@ -289,7 +292,7 @@ var hkey='';
 function header(c){
   var k=JSON.stringify([c.phone,c.name,c.mode,c.human_until,c.status,c.lead,c.interest,c.source,c.intake_business,c.intake_wants,c.intake_step,c.intake_plan,c.intake_chosen,c.pinned_at]);if(k===hkey&&$('#cmenu'))return;hkey=k;
   var you=c.mode==='human'&&c.human_until>st.now,sub=['+'+c.phone];if(c.lead)sub.push('Lead'+(c.interest&&c.interest!=='other'?' · '+c.interest:''));if(c.source)sub.push(c.source);
-  $('#ch').innerHTML='<button class="icon-btn back" id="back" title="Back">'+I.back+'</button>'+av(c)+'<div class="who"><b>'+e(nameOf(c))+'</b><span>'+e(sub.join(' · '))+'</span></div>'+
+  $('#ch').innerHTML='<button class="icon-btn back" id="back" title="Back">'+I.back+'</button>'+'<a class="who-link" href="/Ctrl/clients/'+c.phone+'" title="Open their profile">'+av(c)+'<div class="who"><b>'+e(nameOf(c))+'</b><span>'+e(sub.join(' · '))+'</span></div></a>'+
    '<button class="mode'+(you?' h':'')+'" id="mode" title="'+(you?'Hand back to the bot':'Take over from the bot')+'"><i></i><span class="full">'+(you?'You’re on it':'Bot answering')+'</span><span class="short">'+(you?'You':'Bot')+'</span></button>'+
    '<div class="menu-wrap"><button class="icon-btn" id="more" title="More">'+I.dots+'</button><div class="menu" id="cmenu">'+
    (you?'<button data-m="bot">🤖&nbsp; Hand back to the bot</button>':'<button data-m="human">🙋&nbsp; Take over from the bot</button>')+
