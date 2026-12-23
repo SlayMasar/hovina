@@ -48,6 +48,18 @@ const CSS = `
 .big{font:800 30px 'Bricolage Grotesque',system-ui;letter-spacing:-1px}
 .inline{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.inline .f{margin:0;flex:1;min-width:130px}
 textarea.in{min-height:90px;resize:vertical;font:inherit}
+.tscroll{max-height:min(62vh,560px);overflow:auto;-webkit-overflow-scrolling:touch;border-radius:12px}
+.tscroll thead th{position:sticky;top:0;background:var(--card,#fbf8f2);z-index:1;box-shadow:0 1px 0 var(--line)}
+.kv dd.clip{max-height:9.5em;overflow:auto;padding-right:4px}
+details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;margin:-4px -6px;padding:4px 6px;border-radius:10px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary h2{margin:0;flex:none}
+details.fold>summary .hint{flex:1;color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.fold>summary::after{content:'';flex:none;width:9px;height:9px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);margin:0 4px 4px 0;transition:transform .18s}
+details.fold[open]>summary{margin-bottom:12px}
+details.fold[open]>summary::after{transform:rotate(-135deg);margin:4px 4px 0 0}
+details.fold>summary:hover h2{text-decoration:underline;text-underline-offset:3px}
+details.fold>summary:focus-visible{outline:2px solid var(--bronze)}
 .empty{color:var(--mute);padding:18px 6px}
 @media(max-width:860px){.cols{grid-template-columns:1fr}.kv{grid-template-columns:1fr}.kv dt{margin-top:6px}}
 `;
@@ -59,14 +71,14 @@ export function clientsPage(user: AdminUser, rows: ClientRow[], opts: { q: strin
   const body = `
 <form class="search" method="get" action="/Ctrl/clients">${opts.f !== 'all' ? `<input type="hidden" name="f" value="${esc(opts.f)}">` : ''}<input class="in" name="q" value="${esc(opts.q)}" placeholder="Search by name, number or business"><button class="btn" type="submit">Search</button></form>
 <div class="filters">${tabs.map(([k, l]) => `<a href="${link(k)}" class="${opts.f === k ? 'on' : ''}">${l}<b>${opts.counts[k] ?? 0}</b></a>`).join('')}</div>
-<div class="card" style="padding:8px 8px 4px">${rows.length ? `<table class="tbl"><thead><tr><th>Client</th><th>Business</th><th>Plan</th><th>Status</th><th>Last message</th><th></th></tr></thead><tbody>
+<div class="card" style="padding:8px 8px 4px">${rows.length ? `<div class="tscroll"><table class="tbl"><thead><tr><th>Client</th><th>Business</th><th>Plan</th><th>Status</th><th>Last message</th><th></th></tr></thead><tbody>
 ${rows.map((c) => `<tr><td><a href="/Ctrl/clients/${c.phone}"><b>${esc(c.name || local(c.phone))}</b></a><div class="muted">+${esc(c.phone)}</div></td>
 <td>${esc((c.intake_business ?? '').slice(0, 60)) || '<span class="muted">Not given</span>'}</td>
 <td>${esc(planLabel(c.sub_plan ?? c.pay_plan ?? c.intake_chosen ?? c.intake_plan)) || '<span class="muted">None</span>'}${c.sub_monthly ? `<div class="muted">${money(c.sub_monthly)}/month</div>` : ''}</td>
 <td>${chip(clientStatus(c, opts.now))}${c.sub_until ? `<div class="muted">Paid until ${harareDate(c.sub_until)}</div>` : ''}</td>
 <td class="muted">${whenTime(c.last_at)}</td>
 <td><div class="acts"><a class="btn small ghost" href="/Ctrl/clients/${c.phone}">Open</a><a class="btn small ghost" href="/Ctrl/inbox?c=${c.phone}">Chat</a></div></td></tr>`).join('')}
-</tbody></table>` : `<p class="empty">No clients match. ${opts.q ? 'Try another search.' : ''}</p>`}</div>`;
+</tbody></table></div>` : `<p class="empty">No clients match. ${opts.q ? 'Try another search.' : ''}</p>`}</div>`;
   return page({ user, title: 'Clients', active: '/Ctrl/clients', intro: 'Everyone who has messaged the Hovina WhatsApp: leads, paying clients and live bots. Open one to record a payment, start their monthly plan or add notes.', body, extraCss: CSS });
 }
 
@@ -79,7 +91,7 @@ export function clientPage(user: AdminUser, c: ClientRow, sub: (Sub & { client_r
   const methodOpts = (sel = 'cash') => Object.entries(METHODS).filter(([k]) => k !== 'pesepay').map(([k, l]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${l}</option>`).join('');
   const total = payments.filter((x) => x.status === 'paid').reduce((a, x) => a + Number(x.amount || 0), 0);
 
-  const subCard = sub ? `<div class="card"><h2>Monthly subscription</h2>
+  const subCard = sub ? `<details class="card fold" open><summary><h2>Monthly subscription</h2><span class="hint">${esc(planLabel(sub.plan))} · ${money(sub.monthly)}/month</span></summary>
 <p class="sub">${esc(planLabel(sub.plan))} · <b>${money(sub.monthly)}/month</b> · live since ${when(sub.live_at)}</p>
 <div class="big">Paid until ${harareDate(sub.paid_until)}</div><p>${chip(st)}${sub.client_reminded_at ? ` <span class="muted">Reminder sent ${whenTime(sub.client_reminded_at)}</span>` : ''}</p>
 <form method="post" action="/Ctrl/clients/${c.phone}/sub/paid" class="inline" style="margin-top:12px">
@@ -91,16 +103,16 @@ export function clientPage(user: AdminUser, c: ClientRow, sub: (Sub & { client_r
 <form method="post" action="/Ctrl/clients/${c.phone}/sub/remind" data-confirm="Send ${esc(c.name || local(c.phone))} the WhatsApp reminder for their ${money(sub.monthly)} monthly fee? It has a Pay now button that sends them the EcoCash request."><button class="btn sand small" type="submit">Send payment reminder</button></form>
 <a class="btn small ghost" href="/Ctrl/inbox?c=${c.phone}">Chat with them</a>
 <form method="post" action="/Ctrl/clients/${c.phone}/sub/stop" data-confirm="Stop ${esc(c.name || local(c.phone))}'s monthly subscription? Reminders stop. Their payments stay recorded."><button class="btn small danger" type="submit">Stop subscription</button></form></div>
-<p class="muted" style="margin-top:10px;font-size:13px">The reminder is the WhatsApp template <code>${esc(opts.template)}</code>. Meta charges a small fee per template message, and it only sends once the template is approved and the WhatsApp account has a payment method.</p></div>`
-    : `<div class="card"><h2>Monthly subscription</h2><p class="sub">Not live yet. Start it when their bot goes live; the first month counts from the start date.</p>
+<p class="muted" style="margin-top:10px;font-size:13px">The reminder is the WhatsApp template <code>${esc(opts.template)}</code>. Meta charges a small fee per template message, and it only sends once the template is approved and the WhatsApp account has a payment method.</p></details>`
+    : `<details class="card fold"><summary><h2>Monthly subscription</h2><span class="hint">Not live yet</span></summary><p class="sub">Not live yet. Start it when their bot goes live; the first month counts from the start date.</p>
 <form method="post" action="/Ctrl/clients/${c.phone}/sub/start">
 <div class="row2"><label class="f"><span>Plan</span><select class="in" name="plan">${monthlyPlans.map((p) => `<option value="${p.id}"${p.id === (c.pay_plan ?? c.intake_chosen) ? ' selected' : ''}>${esc(p.name)} (${esc(p.price)})</option>`).join('')}<option value="custom">Custom / other</option></select></label>
 <label class="f"><span>Monthly fee (USD)</span><input class="in" name="monthly" inputmode="decimal" placeholder="Leave empty to use the plan's fee"></label></div>
 <div class="row2"><label class="f"><span>Start date</span><input class="in" type="date" name="start" value="${new Date(opts.now + 2 * 3600_000).toISOString().slice(0, 10)}"></label>
 <label class="f"><span>First month</span><select class="in" name="first"><option value="unpaid">Not paid yet (due on the start date)</option><option value="paid">Already paid</option></select></label></div>
-<button class="btn" type="submit">Start monthly subscription</button></form></div>`;
+<button class="btn" type="submit">Start monthly subscription</button></form></details>`;
 
-  const payCard = `<div class="card"><h2>Record a payment</h2><p class="sub">For money that came in outside the bot: cash in person, a bank transfer, or EcoCash sent straight to you. Pick the plan to activate it.</p>
+  const payCard = `<details class="card fold"${false ? ' open' : ''}><summary><h2>Record a payment</h2><span class="hint">${'Cash, bank or EcoCash sent directly'}</span></summary><p class="sub">For money that came in outside the bot: cash in person, a bank transfer, or EcoCash sent straight to you. Pick the plan to activate it.</p>
 <form method="post" action="/Ctrl/clients/${c.phone}/payment">
 <div class="row2"><label class="f"><span>What for</span><select class="in" name="kind">${Object.entries(KINDS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
 <label class="f"><span>Plan</span><select class="in" name="plan">${planOpts(c.pay_plan ?? c.intake_chosen ?? c.intake_plan)}</select></label></div>
@@ -109,7 +121,7 @@ export function clientPage(user: AdminUser, c: ClientRow, sub: (Sub & { client_r
 <div class="row2"><label class="f"><span>Date</span><input class="in" type="date" name="date" value="${new Date(opts.now + 2 * 3600_000).toISOString().slice(0, 10)}"></label>
 <label class="f"><span>Note</span><input class="in" name="note" placeholder="Optional, e.g. receipt no., who received it"></label></div>
 <label class="perm" style="margin:6px 0 12px"><input type="checkbox" name="notify" value="1"${opts.open24h ? ' checked' : ' disabled'}><div><b>Send them the "payment received" message</b><span>${opts.open24h ? 'For a setup payment it also sends what we need from them. They messaged in the last 24 hours, so WhatsApp allows it.' : 'Not possible now: they have not messaged in the last 24 hours, so WhatsApp only allows templates.'}</span></div></label>
-<button class="btn" type="submit">Record payment</button></form></div>`;
+<button class="btn" type="submit">Record payment</button></form></details>`;
 
   const infoCard = `<div class="card"><h2>Details</h2><dl class="kv">
 <dt>WhatsApp</dt><dd>+${esc(c.phone)} · <a href="/Ctrl/inbox?c=${c.phone}">open chat</a></dd>
@@ -129,7 +141,7 @@ export function clientPage(user: AdminUser, c: ClientRow, sub: (Sub & { client_r
   const foundCard = `<div class="card"><h2>How they found us</h2><dl class="kv">
 <dt>Came from</dt><dd>${fromAd ? '📣 <b>A Facebook / Instagram ad</b>' : esc(sourceLabel) || '<span class="muted">Messaged us directly</span>'}</dd>
 ${fromAd ? `<dt>Ad</dt><dd><b>${esc(ad?.headline || sourceLabel || 'Unknown')}</b>${ad?.type ? `<div class="muted">${esc(ad.type === 'ad' ? 'Paid ad' : ad.type === 'post' ? 'Boosted post' : ad.type)}${ad.media ? ' · ' + esc(ad.media) : ''}</div>` : ''}</dd>` : ''}
-${ad?.body ? `<dt>Ad text</dt><dd class="muted" style="white-space:pre-line">${esc(ad.body.length > 140 ? ad.body.slice(0, 140) + '…' : ad.body)}</dd>` : ''}
+${ad?.body ? `<dt>Ad text</dt><dd class="muted clip" style="white-space:pre-line">${esc(ad.body)}</dd>` : ''}
 ${ad?.id ? `<dt>Ad links</dt><dd><a href="https://adsmanager.facebook.com/adsmanager/manage/ads?act=${AD_ACCOUNT}&selected_ad_ids=${encodeURIComponent(ad.id)}" target="_blank" rel="noopener">Open in Ads Manager</a>${ad.url ? ` · <a href="${esc(ad.url)}" target="_blank" rel="noopener">See the ad</a>` : ''}</dd>` : ''}
 <dt>First message</dt><dd>${opts.stats?.first_text ? `“${esc(opts.stats.first_text.slice(0, 140))}”<div class="muted">${whenTime(c.created_at)}</div>` : whenTime(c.created_at)}</dd>
 ${fromAd && !ad ? '<dt></dt><dd class="muted" style="font-size:13px">Which ad exactly is only kept for people who arrived after 23 Dec.</dd>' : ''}
@@ -149,23 +161,23 @@ ${fromAd && !ad ? '<dt></dt><dd class="muted" style="font-size:13px">Which ad ex
 <dt>Last message from them</dt><dd>${s?.last_in_at ? whenTime(s.last_in_at) + (opts.open24h ? ' <span class="muted">· you can reply freely (inside 24 h)</span>' : ' <span class="muted">· outside 24 h: only a template can reach them</span>') : '<span class="muted">Never</span>'}</dd>
 <dt>Team first replied</dt><dd>${s?.first_team_at ? `${whenTime(s.first_team_at)}${waited !== null ? ` <span class="muted">· ${dur(waited)} after their first message</span>` : ''}` : '<span class="muted">Not yet</span>'}</dd>
 <dt>Who is answering</dt><dd>${c.mode === 'human' && (c.human_until ?? 0) > opts.now ? '🙋 The team' : '🤖 The bot'}${(c as { status?: string }).status === 'done' ? ' · <span class="muted">chat marked done</span>' : ''}</dd>
-${aiNotes ? `<dt>What the AI noted</dt><dd>${aiNotes}</dd>` : ''}
+${aiNotes ? `<dt>What the AI noted</dt><dd class="clip">${aiNotes}</dd>` : ''}
 </dl></div>`;
 
-  const notesCard = `<div class="card"><h2>Notes</h2><p class="sub">Only the team sees these.</p>
+  const notesCard = `<details class="card fold"${!!(c.notes ?? '').trim() ? ' open' : ''}><summary><h2>Notes</h2><span class="hint">${(c.notes ?? '').trim() ? '' : 'None yet'}</span></summary><p class="sub">Only the team sees these.</p>
 <form method="post" action="/Ctrl/clients/${c.phone}/notes"><textarea class="in" name="notes" placeholder="e.g. Paying $25 a week for 4 weeks. Docs received 18 Dec. SIM: 078...">${esc(c.notes ?? '')}</textarea>
-<div class="acts"><button class="btn small" type="submit">Save notes</button></div></form></div>`;
+<div class="acts"><button class="btn small" type="submit">Save notes</button></div></form></details>`;
 
-  const history = `<div class="card" style="padding:8px 8px 4px"><h2 style="padding:10px 10px 0">Payments</h2>${payments.length ? `<table class="tbl"><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>How</th><th>Status</th></tr></thead><tbody>
+  const history = `<div class="card" style="padding:8px 8px 4px"><h2 style="padding:10px 10px 0">Payments</h2>${payments.length ? `<div class="tscroll"><table class="tbl"><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>How</th><th>Status</th></tr></thead><tbody>
 ${payments.map((x) => `<tr><td>${whenTime(x.settled_at ?? x.created_at)}</td><td>${esc(KINDS[x.kind] ?? x.kind)}<div class="muted">${esc(planLabel(x.plan))}</div></td><td><b>${money(x.amount)}</b></td><td>${esc(METHODS[x.method] ?? x.method)}${x.ecocash ? `<div class="muted">${esc(local(x.ecocash))}</div>` : ''}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ''}${x.recorded_by ? `<div class="muted">Recorded by ${esc(x.recorded_by)}</div>` : ''}</td><td>${chip(x.status === 'paid' ? { label: 'Paid', cls: 'ok' } : x.status === 'pending' ? { label: 'Waiting', cls: 'wait' } : { label: 'Not paid', cls: 'off' })}</td></tr>`).join('')}
-</tbody></table>` : '<p class="empty">No payments yet.</p>'}</div>`;
+</tbody></table></div>` : '<p class="empty">No payments yet.</p>'}</div>`;
 
-  const danger = `<div class="card"><h2>Other</h2><div class="acts">
+  const danger = `<details class="card fold"${false ? ' open' : ''}><summary><h2>Other</h2><span class="hint">${'Block or erase'}</span></summary><div class="acts">
 <form method="post" action="/Ctrl/clients/${c.phone}/${c.blocked ? 'unblock' : 'block'}"${c.blocked ? '' : ` data-confirm="Block ${esc(c.name || local(c.phone))}? The bot stops answering them and you get no alerts for them. Their messages still arrive in the inbox."`}><button class="btn small ghost" type="submit">${c.blocked ? 'Unblock' : 'Block (bot ignores them)'}</button></form>
 <form method="post" action="/Ctrl/clients/${c.phone}/erase" data-confirm="Erase ${esc(c.name || local(c.phone))}'s chat history and details for good? Their payment records are kept for your accounts, without the number. This can't be undone."><button class="btn small danger" type="submit">Erase their data</button></form></div>
-<p class="muted" style="margin-top:8px;font-size:13px">Erase is for someone who asks you to delete their information.</p></div>`;
+<p class="muted" style="margin-top:8px;font-size:13px">Erase is for someone who asks you to delete their information.</p></details>`;
 
-  const body = `<div class="cols"><div style="display:grid;gap:18px">${subCard}${payCard}${history}</div><div style="display:grid;gap:18px">${foundCard}${infoCard}${activityCard}${notesCard}${danger}</div></div>`;
+  const body = `<div class="cols"><div style="display:grid;gap:18px">${foundCard}${activityCard}${infoCard}${notesCard}</div><div style="display:grid;gap:18px">${subCard}${history}${payCard}${danger}</div></div>`;
   return page({ user, title: c.name || local(c.phone), active: '/Ctrl/clients', intro: `${chip(st)} · +${esc(c.phone)}`, actions: `<div class="acts"><a class="btn ghost" href="/Ctrl/clients">All clients</a><a class="btn sand" href="/Ctrl/inbox?c=${c.phone}">Chat</a></div>`, body, extraCss: CSS });
 }
 
@@ -175,7 +187,7 @@ export function subsPage(user: AdminUser, rows: (Sub & { name?: string | null; c
   const due = rows.filter((r) => r.paid_until - now <= SOON);
   const body = `
 <div class="grid stats"><div class="stat"><div class="k">Live subscriptions</div><div class="v">${rows.length}</div></div><div class="stat"><div class="k">Monthly income</div><div class="v">${money(mrr)}</div></div><div class="stat${due.length ? ' hot' : ''}"><div class="k">Due in 3 days or overdue</div><div class="v">${due.length}</div></div></div>
-<div class="card" style="padding:8px 8px 4px;margin-top:18px">${rows.length ? `<table class="tbl"><thead><tr><th>Client</th><th>Plan</th><th>Paid until</th><th>Reminder</th><th></th></tr></thead><tbody>
+<div class="card" style="padding:8px 8px 4px;margin-top:18px">${rows.length ? `<div class="tscroll"><table class="tbl"><thead><tr><th>Client</th><th>Plan</th><th>Paid until</th><th>Reminder</th><th></th></tr></thead><tbody>
 ${rows.map((r) => { const st = clientStatus({ phone: r.phone, sub_until: r.paid_until } as ClientRow, now); return `<tr><td><a href="/Ctrl/clients/${r.phone}"><b>${esc(r.name || local(r.phone))}</b></a><div class="muted">+${esc(r.phone)}</div></td>
 <td>${esc(planLabel(r.plan))}<div class="muted">${money(r.monthly)}/month</div></td>
 <td><b>${harareDate(r.paid_until)}</b><div>${chip(st)}</div></td>
@@ -183,7 +195,7 @@ ${rows.map((r) => { const st = clientStatus({ phone: r.phone, sub_until: r.paid_
 <td><div class="acts"><a class="btn small" href="/Ctrl/clients/${r.phone}">Paid / manage</a>
 <form method="post" action="/Ctrl/clients/${r.phone}/sub/remind?back=subs" data-confirm="Send ${esc(r.name || local(r.phone))} the WhatsApp reminder for ${money(r.monthly)}?"><button class="btn small sand" type="submit">Remind</button></form>
 <a class="btn small ghost" href="/Ctrl/inbox?c=${r.phone}">Chat</a></div></td></tr>`; }).join('')}
-</tbody></table>` : `<p class="empty">No live subscriptions yet. Open a client and press <b>Start monthly subscription</b> when their bot goes live, or send <b>live 0771234567</b> to the bot from your WhatsApp.</p>`}</div>`;
+</tbody></table></div>` : `<p class="empty">No live subscriptions yet. Open a client and press <b>Start monthly subscription</b> when their bot goes live, or send <b>live 0771234567</b> to the bot from your WhatsApp.</p>`}</div>`;
   return page({ user, title: 'Subscriptions', active: '/Ctrl/subs', intro: 'Live clients and their monthly fees. You get a WhatsApp reminder 3 days before a month runs out and on the day.', body, extraCss: CSS });
 }
 
@@ -193,9 +205,9 @@ export function paymentsPage(user: AdminUser, rows: Payment[], totals: { month: 
   const body = `
 <div class="grid stats"><div class="stat"><div class="k">This month</div><div class="v">${money(totals.month)}</div></div><div class="stat"><div class="k">Last 30 days</div><div class="v">${money(totals.last30)}</div></div><div class="stat"><div class="k">All time</div><div class="v">${money(totals.all)}</div></div><div class="stat"><div class="k">Monthly fees, all time</div><div class="v">${money(totals.monthly)}</div></div></div>
 <div class="filters" style="margin-top:18px">${tabs.map(([k, l]) => `<a href="/Ctrl/payments${k === 'paid' ? '' : '?f=' + k}" class="${opts.f === k ? 'on' : ''}">${l}</a>`).join('')}<a href="/Ctrl/payments.csv">Download CSV</a></div>
-<div class="card" style="padding:8px 8px 4px">${rows.length ? `<table class="tbl"><thead><tr><th>Date</th><th>Client</th><th>For</th><th>Amount</th><th>How</th><th>Status</th></tr></thead><tbody>
+<div class="card" style="padding:8px 8px 4px">${rows.length ? `<div class="tscroll"><table class="tbl"><thead><tr><th>Date</th><th>Client</th><th>For</th><th>Amount</th><th>How</th><th>Status</th></tr></thead><tbody>
 ${rows.map((x) => `<tr><td>${whenTime(x.settled_at ?? x.created_at)}</td><td>${x.phone === 'erased' ? '<span class="muted">Erased</span>' : `<a href="/Ctrl/clients/${x.phone}"><b>${esc(x.name || local(x.phone))}</b></a>`}</td><td>${esc(KINDS[x.kind] ?? x.kind)}<div class="muted">${esc(planLabel(x.plan))}</div></td><td><b>${money(x.amount)}</b></td><td>${esc(METHODS[x.method] ?? x.method)}${x.reference ? `<div class="muted">ref ${esc(x.reference)}</div>` : ''}${x.recorded_by ? `<div class="muted">by ${esc(x.recorded_by)}</div>` : ''}</td><td>${chip(x.status === 'paid' ? { label: 'Paid', cls: 'ok' } : x.status === 'pending' ? { label: 'Waiting', cls: 'wait' } : { label: 'Not paid', cls: 'off' })}</td></tr>`).join('')}
-</tbody></table>` : '<p class="empty">No payments here yet.</p>'}</div>`;
+</tbody></table></div>` : '<p class="empty">No payments here yet.</p>'}</div>`;
   return page({ user, title: 'Payments', active: '/Ctrl/payments', intro: 'Money in: EcoCash through the bot, and payments you recorded by hand.', body, extraCss: CSS });
 }
 
