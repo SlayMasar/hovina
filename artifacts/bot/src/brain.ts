@@ -3,18 +3,18 @@
 // so the AI never makes up a price or a payment. Money, codes, payments, silence while the team is chatting, media and button
 // taps stay with the fixed rules in logic.ts; when the brain is off or fails, those rules answer as before.
 import type { Env } from './types.ts';
-import { codeFor, handover, HOUR, inHumanMode, LEAD_HOURS, norm, offerFacts, planCard, planOf, plansCarousel, safeAiReply, setupFee, startPay, teamHandling, type Contact, type Decision, type Incoming } from './logic.ts';
+import { codeFor, EXAMPLES, handover, HOUR, inHumanMode, LEAD_HOURS, norm, offerFacts, planCard, planOf, plansCarousel, safeAiReply, setupFee, startPay, teamHandling, type Contact, type Decision, type Incoming } from './logic.ts';
 import { reserve, type HistRow } from './ai.ts';
 
 export const BRAIN_MODEL = '@cf/google/gemma-4-26b-a4b-it';
-export type BrainAction = 'show_web' | 'show_bots' | 'show_both' | 'show_plan' | 'start_pay' | 'call_team' | 'none';
+export type BrainAction = 'show_web' | 'show_bots' | 'show_both' | 'show_plan' | 'show_demo' | 'start_pay' | 'call_team' | 'none';
 export interface BrainNotes { business: string; need: string; plan: string; worries: string }
 export interface BrainAnswer { understood: string; reply: string; action: BrainAction; plan: string; team_note: string; notes: BrainNotes }
 
 const BOT_IDS = ['assistant', 'sales', 'ai', 'enterprise'];
 const WEB_IDS = ['web_landing', 'web_business', 'web_shop', 'web_app'];
 const ASKS_NUMBER = /eco ?cash (phone )?(number|no\b)|send (us |me )?your (eco ?cash )?number|your number (so|and) we/i;
-const ACTIONS: BrainAction[] = ['show_web', 'show_bots', 'show_both', 'show_plan', 'start_pay', 'call_team', 'none'];
+const ACTIONS: BrainAction[] = ['show_web', 'show_bots', 'show_both', 'show_plan', 'show_demo', 'start_pay', 'call_team', 'none'];
 const COURSE = 'mejesi.com/brand/College%20of%20Chinese';
 /** Messages the bot may leave unanswered (thanks, ok, 👍). Silence on anything else means the AI got it wrong: the rules answer instead. */
 const QUIET_OK = /^(ok(ay)?|k|kk|sure|cool|great|nice|alright|noted|thanks?|thank you( so much| very much)?|thanx|thx|ty|ndatenda|maita basa|tatenda|appreciated|perfect|good|fine|will do|👍|🙏|👌|❤️|😊|🙂)[ .!🙏👍🏽🏾]*$/u;
@@ -41,6 +41,7 @@ You are Hovina's WhatsApp assistant. Read the WHOLE chat, then reply like a frie
    - "show_bots": show the bot plan cards (they ask about bot prices or are ready to see options and have not seen them yet). "plan" = the one you recommend, or empty.
    - "show_both": show the bot plan cards AND the website package cards, one after the other (they want both, "both", a bot and a website). Never ask "which one first": they get both. End with one question about their business, so you can say which bot plan and which website package fit.
    - "show_plan": show one plan's card with its Pay button (they pick or ask about one plan). Set "plan".
+   - "show_demo": they ask for a sample, demo, example or proof of how a bot works ("can I see a sample", "do you have an example", "show me how it works"). Code sends a short video of that plan's bot in action. Set "plan" to the plan that fits them (from the chat; a shop that sells products = sales). Your text says the video is coming and that this chat itself is a Hovina bot. Never say we have no sample.
    - "start_pay": they clearly say, in any words, that they want to pay or go ahead now ("I'm ready to pay", "how do I pay for the Assistant", "let's do it", "I'll take the Sales Bot", "ngatibhadharei"). Set "plan" to the plan they want (from the chat). Reply "" : the code tells them the fee and asks for their EcoCash number. Never for a price question, a greeting or "maybe later"; if you do not know which plan, use "show_bots" or ask which one.
    - "call_team": bring a person from our team in (they ask for a person or a call, they want to hire us for something custom, they accept a call, or you cannot help). Set "team_note": one line for the team.
    - "none": just your text.
@@ -59,10 +60,12 @@ You are Hovina's WhatsApp assistant. Read the WHOLE chat, then reply like a frie
 19. Our sister platform Mejesi has a free Chinese course: ${COURSE}. Offer it only as one option (rule 12), or alone when they clearly say it is just for their own child and not a business.
 20. Never ask for an EcoCash number and never tell them to send one: only the code does that, after they tap "Pay with EcoCash" or you choose "start_pay". If they started paying earlier and stopped, you may ask once, lightly, whether they still want to go ahead with that plan, without mentioning a number.
 Reply with ONLY this JSON, nothing else:
-{"understood":"...","reply":"...","action":"show_web|show_bots|show_both|show_plan|start_pay|call_team|none","plan":"id or empty","team_note":"... or empty","notes":{"business":"","need":"","plan":"","worries":""}}
+{"understood":"...","reply":"...","action":"show_web|show_bots|show_both|show_plan|show_demo|start_pay|call_team|none","plan":"id or empty","team_note":"... or empty","notes":{"business":"","need":"","plan":"","worries":""}}
 Plan ids: ${[...BOT_IDS, ...WEB_IDS].join(', ')}.`;
 
 export const BRAIN_EXAMPLES = `EXAMPLES (different customers, to show the style; never copy their details)
+Chat: Customer: "I sell clothes" / Bot: (plan cards) / Customer: "can u give me a sample"
+{"understood":"Wants to see an example bot.","reply":"Sure 👌 Here's a short video of a *Sales Bot* for a clothing shop: customers browse, pick and pay, and the order comes to you. This chat is a Hovina bot too 🙂","action":"show_demo","plan":"sales","team_note":"","notes":{"business":"clothing shop","need":"selling on WhatsApp","plan":"sales","worries":""}}
 Chat: Customer: "price?"  (came from a bot ad, nothing else said)
 {"understood":"Wants bot prices.","reply":"Hi 👋 Our WhatsApp bots start at $100 setup + $20/month. Here are the plans. What's your business? I'll tell you which one fits.","action":"show_bots","plan":"","team_note":"","notes":{"business":"","need":"","plan":"","worries":""}}
 Chat: Bot: "What's your business?" / Customer: "salon"
@@ -175,6 +178,12 @@ export function brainDecision(c: Contact, b: BrainAnswer, now: number, seen: { w
   if (action === 'show_web' || action === 'show_bots') {
     const cards = plansCarousel(action === 'show_web', plan?.id);
     return { replies: [...text, cards], patch: { ...patch, ...lead(action === 'show_web' ? 'website' : 'bot'), intake_step: action === 'show_web' ? 'web_plans' : 'plans', intake_at: now, ...(plan ? { intake_plan: plan.id } : {}), ...(inHumanMode(c, now) ? { mode: 'bot', human_until: 0 } : {}) }, alert: newLead ? 'new lead' : undefined, why };
+  }
+  if (action === 'show_demo') {
+    // A video of the plan that fits: the one named, else the one they chose or we suggested; a "let's talk" plan or a website shows the Sales Bot.
+    const pick = [plan?.id, c.intake_chosen, c.intake_plan, b.notes.plan].find((id) => id && EXAMPLES[id as keyof typeof EXAMPLES]) ?? 'sales';
+    const ex = EXAMPLES[pick as keyof typeof EXAMPLES]!;
+    return { replies: [...text, { type: 'video', link: `https://hovina.co.zw/bot-plans/${ex.file}`, caption: ex.caption }], patch: { ...patch, ...lead('bot') }, alert: inHumanMode(c, now) ? 'waiting' : newLead ? 'new lead' : undefined, why };
   }
   if (action === 'show_plan' && plan) {
     return { replies: [...text, planCard(plan)], patch: { ...patch, ...lead(web ? 'website' : 'bot'), intake_step: web ? 'web_plans' : 'plans', intake_at: now, intake_chosen: plan.id, ...(inHumanMode(c, now) ? { mode: 'bot', human_until: 0 } : {}) }, alert: newLead ? 'new lead' : undefined, why };
