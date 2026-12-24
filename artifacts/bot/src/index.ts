@@ -1,5 +1,5 @@
 // hovina.co.zw Worker: the website (static files) plus the WhatsApp bot webhook (/webhook) and the team inbox (/Ctrl).
-import { page } from './layout.ts';
+import { page, FONTS } from './layout.ts';
 import { connectPage, connectionsBody, finishConnect, type Connection } from './connect.ts';
 import { MANIFEST, SERVICE_WORKER, pushNewMessage, pushTo, type PushSub } from './push';
 import type { Env, ExecutionContext } from './types.ts';
@@ -25,8 +25,35 @@ const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '').replace(/^0(7\
 const base = (req: Request) => new URL(req.url).origin;
 
 /** /connect: the page, and the place Facebook sends people back to with ?code=…&state=mode.ref.nonce */
+const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`hovina-connect:${s}`)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+async function connectUnlocked(req: Request, env: Env): Promise<boolean> {
+  if (!env.CONNECT_PASS) return false;
+  const have = /(?:^|;\s*)hv_cp=([a-f0-9]{64})/.exec(req.headers.get('Cookie') ?? '')?.[1];
+  return !!have && have === (await sha(env.CONNECT_PASS));
+}
+function lockPage(wrong: boolean, c: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Hovina</title>${FONTS}
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F3F0E8;color:#0A2A2F;font:400 16px/1.5 'DM Sans',system-ui,sans-serif;padding:20px;box-sizing:border-box}
+form{width:100%;max-width:360px;background:#FBF9F4;border:1px solid rgba(10,42,47,.13);border-radius:20px;padding:26px 22px}
+h1{font:800 26px 'Bricolage Grotesque';margin:0 0 6px}p{margin:0 0 16px;color:#5f6763;font-size:15px}
+input{width:100%;box-sizing:border-box;border:1px solid rgba(10,42,47,.2);border-radius:12px;padding:13px 14px;font:inherit;margin-bottom:12px;background:#fff}
+button{width:100%;border:0;border-radius:99px;padding:14px;font:700 16px 'DM Sans';background:#0A2A2F;color:#F3F0E8;cursor:pointer}
+.err{color:#b3261e;font-weight:600;margin:-4px 0 12px}</style></head><body>
+<form method="post" action="/connect${c ? `?c=${c}` : ''}"><h1>Hovina</h1><p>This page is private. Enter the password you were given.</p>
+${wrong ? '<div class="err">That password is not right.</div>' : ''}
+<input type="password" name="password" autocomplete="current-password" required autofocus aria-label="Password"><button type="submit">Continue</button></form></body></html>`;
+}
+
 async function connectRoute(req: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
   const origin = url.origin;
+  const c0 = (url.searchParams.get('c') ?? '').replace(/\D/g, '').slice(0, 15);
+  if (req.method === 'POST') {
+    const pass = String((await req.formData().catch(() => null))?.get('password') ?? '');
+    if (!env.CONNECT_PASS || !sameOrigin(req) || pass !== env.CONNECT_PASS) return html(lockPage(true, c0), 401, { 'Cache-Control': 'no-store' });
+    return new Response(null, { status: 303, headers: { Location: `/connect${c0 ? `?c=${c0}` : ''}`, 'Set-Cookie': `hv_cp=${await sha(pass)}; Path=/connect; Max-Age=${30 * 86400}; Secure; HttpOnly; SameSite=Lax` } });
+  }
+  if (!(await connectUnlocked(req, env))) return html(lockPage(false, c0), 401, { 'Cache-Control': 'no-store' });
   const cookieNonce = /(?:^|;\s*)hv_cn=([a-f0-9]{24})/.exec(req.headers.get('Cookie') ?? '')?.[1] ?? '';
   const fresh = () => [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join('');
   const show = (ref: string, result?: { ok: boolean; text: string }) => {
@@ -60,6 +87,7 @@ export default {
       if (p === '/Ctrl' || p.startsWith('/Ctrl/')) return await ctrl(req, env, url, p);
       if (p === '/connect') return await connectRoute(req, env, ctx, url);
       if (p === '/connect/done' && req.method === 'POST') {
+        if (!(await connectUnlocked(req, env))) return json({ ok: false, error: 'Locked' }, 403);
         if (!sameOrigin(req)) return json({ ok: false, error: 'Forbidden' }, 403);
         const r = await finishConnect(env, (await req.json().catch(() => ({}))) as never);
         if (r.ok) ctx.waitUntil(announceConnection(env, r).catch((e) => console.warn('connect alert', e)));
