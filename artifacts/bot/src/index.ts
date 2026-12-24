@@ -24,6 +24,32 @@ const owners = (env: Env) => (env.OWNER_PHONES || '').split(',').map((s) => s.re
 const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '').replace(/^0(7\d{8})$/, '263$1');
 const base = (req: Request) => new URL(req.url).origin;
 
+/** /connect: the page, and the place Facebook sends people back to with ?code=…&state=mode.ref.nonce */
+async function connectRoute(req: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
+  const origin = url.origin;
+  const cookieNonce = /(?:^|;\s*)hv_cn=([a-f0-9]{24})/.exec(req.headers.get('Cookie') ?? '')?.[1] ?? '';
+  const fresh = () => [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const show = (ref: string, result?: { ok: boolean; text: string }) => {
+    const nonce = cookieNonce || fresh();
+    const r = html(connectPage(env, ref, { origin, nonce, result }));
+    r.headers.set('Set-Cookie', `hv_cn=${nonce}; Path=/connect; Max-Age=3600; Secure; HttpOnly; SameSite=Lax`);
+    r.headers.set('Cache-Control', 'no-store');
+    return r;
+  };
+  const [mode = '', ref0 = '', nonce = ''] = (url.searchParams.get('state') ?? '').split('.');
+  const ref = (url.searchParams.get('c') ?? (ref0 === '0' ? '' : ref0)).replace(/\D/g, '').slice(0, 15);
+  if (url.searchParams.has('error') || url.searchParams.has('error_reason'))
+    return show(ref, { ok: false, text: 'Facebook login was not completed. Tap the button to try again.' });
+  const code = url.searchParams.get('code');
+  if (!code) return show(ref);
+  if (!nonce || nonce !== cookieNonce) return show(ref, { ok: false, text: 'That link has expired. Tap the button to start again.' });
+  const r = await finishConnect(env, { code, ref, mode: mode === 'a' ? 'whatsapp_business_app_onboarding' : '', redirect_uri: `${origin}/connect` });
+  if (r.ok) ctx.waitUntil(announceConnection(env, r).catch((e) => console.warn('connect alert', e)));
+  return show(ref, r.ok
+    ? { ok: true, text: `✅ Connected${r.number ? `: ${r.number}` : ''}. We'll message you on WhatsApp with the next steps. You can close this page.` }
+    : { ok: false, text: r.error ?? 'Something went wrong. Please try again, or message us on WhatsApp.' });
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
@@ -32,7 +58,7 @@ export default {
       if (p === '/webhook') return await webhook(req, env, ctx);
       if (p === '/catalog.csv') return new Response(catalogCsv(), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
       if (p === '/Ctrl' || p.startsWith('/Ctrl/')) return await ctrl(req, env, url, p);
-      if (p === '/connect') return html(connectPage(env, (url.searchParams.get('c') ?? '').replace(/\D/g, '').slice(0, 15)));
+      if (p === '/connect') return await connectRoute(req, env, ctx, url);
       if (p === '/connect/done' && req.method === 'POST') {
         if (!sameOrigin(req)) return json({ ok: false, error: 'Forbidden' }, 403);
         const r = await finishConnect(env, (await req.json().catch(() => ({}))) as never);

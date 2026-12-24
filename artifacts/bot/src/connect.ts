@@ -34,8 +34,20 @@ export async function openToken(env: Env, sealed: string): Promise<string> {
 
 // ---------- the page ----------
 
-export function connectPage(env: Env, ref: string): string {
+/** The Facebook dialog link. A full-page redirect, not the SDK pop-up: it works the same on phones and needs no Facebook script. */
+export function dialogUrl(env: Env, origin: string, state: string, app: boolean): string {
+  const q = new URLSearchParams({
+    client_id: env.META_APP_ID!, config_id: env.META_ES_CONFIG_ID!, redirect_uri: `${origin}/connect`, state,
+    response_type: 'code', override_default_response_type: 'true',
+    extras: JSON.stringify({ setup: {}, featureType: app ? 'whatsapp_business_app_onboarding' : '', sessionInfoVersion: '3' }),
+  });
+  return `https://www.facebook.com/v21.0/dialog/oauth?${q}`;
+}
+
+export function connectPage(env: Env, ref: string, opt: { origin?: string; nonce?: string; result?: { ok: boolean; text: string } } = {}): string {
   const ready = connectReady(env);
+  const st = (m: string) => `${m}.${ref || '0'}.${opt.nonce ?? ''}`;
+  const res = opt.result;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0A2A2F"><meta name="robots" content="noindex"><title>Connect your WhatsApp · Hovina</title>${FONTS}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -50,9 +62,9 @@ h1{font:800 clamp(28px,7vw,38px)/1.08 'Bricolage Grotesque';margin:6px 0 12px;le
 .card h2{font:700 17px 'DM Sans';margin:0 0 10px}
 ol{margin:0;padding-left:20px}ol li{margin:0 0 8px}
 ul.own{list-style:none;margin:0;padding:0}ul.own li{display:flex;gap:10px;margin:0 0 8px}ul.own li i{flex:none;font-style:normal;font-weight:700;color:var(--green)}
-.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:0;border-radius:99px;padding:15px 20px;font:700 17px 'DM Sans';cursor:pointer;background:#1877F2;color:#fff;margin:6px 0 10px}
+.btn{text-decoration:none;display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:0;border-radius:99px;padding:15px 20px;font:700 17px 'DM Sans';cursor:pointer;background:#1877F2;color:#fff;margin:6px 0 10px}
 .btn:disabled{opacity:.6;cursor:wait}.btn svg{width:22px;height:22px}
-.alt{display:block;width:100%;background:none;border:1px solid var(--line);border-radius:99px;padding:12px;font:600 14.5px 'DM Sans';color:var(--ink);cursor:pointer}
+.alt{text-decoration:none;text-align:center;box-sizing:border-box;display:block;width:100%;background:none;border:1px solid var(--line);border-radius:99px;padding:12px;font:600 14.5px 'DM Sans';color:var(--ink);cursor:pointer}
 .small{font-size:13.5px;color:var(--mute);margin:12px 0 0}
 .msg{display:none;border-radius:16px;padding:16px 18px;margin:0 0 16px;font-weight:500}.msg.on{display:block}
 .msg.ok{background:#e6f6ed;color:#0d5a33}.msg.err{background:#fbeaea;color:var(--red)}.msg.wait{background:#fbf1de;color:#6b4a1e}
@@ -61,8 +73,8 @@ ul.own{list-style:none;margin:0;padding:0}ul.own li{display:flex;gap:10px;margin
 <main>
   <h1>Connect your WhatsApp</h1>
   <p class="lead">Link your business's WhatsApp number to Hovina so we can build and run your bot. It takes about 3 minutes.</p>
-  <div class="msg" id="msg"></div>
-  <div class="card" id="steps">
+  <div class="msg${res ? ` on ${res.ok ? 'ok' : 'err'}` : ''}" id="msg">${res ? esc(res.text) : ''}</div>
+  ${res?.ok ? '' : `<div class="card" id="steps">
     <h2>What happens</h2>
     <ol>
       <li>Log in with <b>your own Facebook</b>.</li>
@@ -80,47 +92,11 @@ ul.own{list-style:none;margin:0;padding:0}ul.own li{display:flex;gap:10px;margin
     </ul>
   </div>
   ${ready
-    ? `<button class="btn" id="go" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z"/></svg>Connect with Facebook</button>
-  <button class="alt" id="go-app" type="button">I already use this number in the WhatsApp Business app</button>
+    ? `<a class="btn" id="go" href="${esc(dialogUrl(env, opt.origin ?? 'https://hovina.co.zw', st('c'), false))}"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z"/></svg>Connect with Facebook</a>
+  <a class="alt" id="go-app" href="${esc(dialogUrl(env, opt.origin ?? 'https://hovina.co.zw', st('a'), true))}">I already use this number in the WhatsApp Business app</a>
   <p class="small" id="note">With the second option you keep using the WhatsApp Business app on your phone, and the bot works alongside it.</p>`
-    : `<div class="msg wait on">Connecting is being switched on. Message us on WhatsApp and we'll send you the link as soon as it's ready.</div>`}
+    : `<div class="msg wait on">Connecting is being switched on. Message us on WhatsApp and we'll send you the link as soon as it's ready.</div>`}`}
 </main>
-${ready ? `<script>
-window.fbAsyncInit=function(){FB.init({appId:${JSON.stringify(env.META_APP_ID)},autoLogAppEvents:true,xfbml:false,version:'v21.0'});};
-(function(){
-  var REF=${JSON.stringify(ref)},CFG=${JSON.stringify(env.META_ES_CONFIG_ID)},info=null,code=null,sent=false,mode='';
-  var msg=document.getElementById('msg'),go=document.getElementById('go'),goApp=document.getElementById('go-app');
-  function say(t,k){msg.textContent=t;msg.className='msg on '+k;msg.scrollIntoView({behavior:'smooth',block:'center'});}
-  window.addEventListener('message',function(e){
-    if(!/(^|\\.)facebook\\.com$/.test(new URL(e.origin).hostname))return;
-    var d;try{d=JSON.parse(e.data)}catch(_){return}
-    if(!d||d.type!=='WA_EMBEDDED_SIGNUP')return;
-    if(d.event==='CANCEL'){say('You closed the window before finishing. Tap the button to try again.','err');go.disabled=goApp.disabled=false;return;}
-    if(d.event==='ERROR'){say('Meta reported a problem: '+((d.data&&d.data.error_message)||'please try again')+'.','err');go.disabled=goApp.disabled=false;return;}
-    info={event:d.event,waba_id:d.data&&d.data.waba_id,phone_number_id:d.data&&d.data.phone_number_id,business_id:d.data&&d.data.business_id};
-    finish();
-  });
-  function finish(){
-    if(sent||!code||!info)return;sent=true;say('Connecting your number…','wait');
-    fetch('/connect/done',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,ref:REF,mode:mode,event:info.event,waba_id:info.waba_id,phone_number_id:info.phone_number_id,business_id:info.business_id})})
-      .then(function(r){return r.json()}).then(function(j){
-        if(j.ok){document.getElementById('steps').style.display='none';go.style.display=goApp.style.display=document.getElementById('note').style.display='none';
-          say('✅ Connected'+(j.number?': '+j.number:'')+'. We\\'ll message you on WhatsApp with the next steps. You can close this page.','ok');}
-        else{sent=false;go.disabled=goApp.disabled=false;say(j.error||'Something went wrong. Please try again, or message us on WhatsApp.','err');}
-      }).catch(function(){sent=false;go.disabled=goApp.disabled=false;say('No connection. Check your internet and try again.','err');});
-  }
-  function start(feature){
-    if(!window.FB){say('Still loading, try again in a moment.','wait');return;}
-    mode=feature||'';go.disabled=goApp.disabled=true;info=null;code=null;sent=false;
-    FB.login(function(r){
-      if(r.authResponse&&r.authResponse.code){code=r.authResponse.code;finish();}
-      else{go.disabled=goApp.disabled=false;if(!info)say('Facebook login was not completed. Tap the button to try again.','err');}
-    },{config_id:CFG,response_type:'code',override_default_response_type:true,extras:{setup:{},featureType:feature||'',sessionInfoVersion:'3'}});
-  }
-  go.onclick=function(){start('')};
-  goApp.onclick=function(){start('whatsapp_business_app_onboarding')};
-})();
-</script><script async defer crossorigin="anonymous" src="https://connect.facebook.net/en_US/sdk.js"></script>` : ''}
 </body></html>`;
 }
 
@@ -141,15 +117,31 @@ export interface ConnectResult { ok: boolean; error?: string; number?: string; n
 
 /** Swaps Meta's one-time code for the client's token, subscribes our app to their WhatsApp account,
  *  registers the number for the Cloud API (not for app users, whose number stays on the app), and saves it. */
-export async function finishConnect(env: Env, b: { code?: string; ref?: string; mode?: string; event?: string; waba_id?: string; phone_number_id?: string; business_id?: string }): Promise<ConnectResult> {
+export async function finishConnect(env: Env, b: { code?: string; ref?: string; mode?: string; event?: string; waba_id?: string; phone_number_id?: string; business_id?: string; redirect_uri?: string }): Promise<ConnectResult> {
   if (!connectReady(env)) return { ok: false, error: 'Connecting is not switched on yet.' };
-  const code = String(b.code ?? ''), waba = String(b.waba_id ?? ''), phoneId = String(b.phone_number_id ?? '');
-  if (!code || code.length > 2000 || !/^\d{5,25}$/.test(waba) || (phoneId && !/^\d{5,25}$/.test(phoneId))) return { ok: false, error: 'Meta did not send the account details. Please try again.' };
-  const q = new URLSearchParams({ client_id: env.META_APP_ID!, client_secret: env.APP_SECRET!, code });
+  const code = String(b.code ?? '');
+  let waba = String(b.waba_id ?? ''), phoneId = String(b.phone_number_id ?? ''), business = String(b.business_id ?? '');
+  if (!code || code.length > 2000 || (waba && !/^\d{5,25}$/.test(waba)) || (phoneId && !/^\d{5,25}$/.test(phoneId))) return { ok: false, error: 'Meta did not send the account details. Please try again.' };
+  const q = new URLSearchParams({ client_id: env.META_APP_ID!, client_secret: env.APP_SECRET!, code, ...(b.redirect_uri ? { redirect_uri: b.redirect_uri } : {}) });
   const tr = await fetch(`${GRAPH}/oauth/access_token?${q}`);
   const tj = (await tr.json().catch(() => ({}))) as { access_token?: string; error?: { message?: string } };
   if (!tj.access_token) { console.warn('connect: token', tj.error?.message); return { ok: false, error: 'Meta did not accept the login. Please try again.' }; }
   const token = tj.access_token;
+
+  // The redirect login brings back only the code: the token's granted scopes name the account(s) the person picked.
+  if (!waba) {
+    const dq = new URLSearchParams({ input_token: token, access_token: `${env.META_APP_ID}|${env.APP_SECRET}` });
+    const dj = (await (await fetch(`${GRAPH}/debug_token?${dq}`)).json().catch(() => ({}))) as { data?: { granular_scopes?: { scope: string; target_ids?: string[] }[] } };
+    const ids = (s: string) => dj.data?.granular_scopes?.find((g) => g.scope === s)?.target_ids ?? [];
+    waba = ids('whatsapp_business_management').at(-1) ?? ids('whatsapp_business_messaging').at(-1) ?? '';
+    business = business || (ids('business_management').at(-1) ?? '');
+    if (!/^\d{5,25}$/.test(waba)) { console.warn('connect: no waba in token', JSON.stringify(dj).slice(0, 300)); return { ok: false, error: 'No WhatsApp account was shared. Please try again and finish all the steps.' }; }
+  }
+  if (!phoneId) {
+    const pn = await graph(`${waba}/phone_numbers?fields=id`, token);
+    const list = (pn.data.data as { id: string }[] | undefined) ?? [];
+    phoneId = list.at(-1)?.id ?? '';
+  }
 
   const sub = await graph(`${waba}/subscribed_apps`, token, { method: 'POST' });
   if (!sub.ok) console.warn('connect: subscribe', errText(sub.data));
@@ -173,7 +165,7 @@ export async function finishConnect(env: Env, b: { code?: string; ref?: string; 
      ON CONFLICT(waba_id) DO UPDATE SET phone_number_id = excluded.phone_number_id, business_id = excluded.business_id, display_number = excluded.display_number,
        verified_name = excluded.verified_name, token = excluded.token, pin = COALESCE(excluded.pin, wa_connections.pin), app_user = excluded.app_user,
        ref_phone = COALESCE(excluded.ref_phone, wa_connections.ref_phone), status = excluded.status, problem = excluded.problem, updated_at = excluded.updated_at`,
-  ).bind(waba, phoneId || null, String(b.business_id ?? '') || null, number || null, name || null, await sealToken(env, token), pin, appUser ? 1 : 0,
+  ).bind(waba, phoneId || null, business || null, number || null, name || null, await sealToken(env, token), pin, appUser ? 1 : 0,
     /^\d{8,15}$/.test(String(b.ref ?? '')) ? String(b.ref) : null, sub.ok && !regError ? 'connected' : 'needs a look',
     [sub.ok ? '' : `Webhook subscribe failed: ${errText(sub.data)}`, regError ? `Number registration failed: ${regError}` : ''].filter(Boolean).join(' · ') || null, t, t).run();
   return { ok: true, number, name, waba, phoneId };
