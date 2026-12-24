@@ -41,5 +41,6 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string;  // secret: web push private key (JSON JWK)
   META_APP_ID?: string;        // the Hovina Meta app, for the /connect page (Embedded Signup)
   META_ES_CONFIG_ID?: string;  // Facebook Login for Business configuration id (WhatsApp Embedded Signup)
+  CONNECT_PASS?: string;       // secret: password for the /connect page (locked when unset)
   CONNECT_KEY?: string;        // secret: AES key (base64, 32 bytes) for clients' tokens
 }
