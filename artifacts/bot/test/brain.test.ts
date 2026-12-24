@@ -33,6 +33,12 @@ eq('notes read safely from junk', readNotes('not json'), { business: '', need: '
 // Actions become replies
 let d = brainDecision(fresh(), ans({ reply: 'Our websites start at $60.', action: 'show_web' }), T0, none)!;
 eq('show_web: text + website cards, waits at web_plans, new lead', [d.replies.map((r) => r.type), d.patch.intake_step, d.alert], [['text', 'carousel'], 'web_plans', 'new lead']);
+{ const dm = brainDecision(fresh({ intake_plan: 'sales' }), ans({ reply: "Sure, here's a video.", action: 'show_demo' }), T0, none)!;
+  eq('sample asked: the demo video of the suggested plan', dm.replies.map((r) => r.type === 'video' ? r.link.split('/').pop() : r.type), ['text', 'sales-bot-demo.mp4']);
+  const d2 = brainDecision(fresh(), ans({ reply: 'Here you go.', action: 'show_demo', plan: 'assistant' }), T0, none)!;
+  eq('sample for a named plan', d2.replies.map((r) => r.type === 'video' ? r.link.split('/').pop() : r.type), ['text', 'assistant-demo.mp4']);
+  const d3 = brainDecision(fresh(), ans({ reply: 'Here you go.', action: 'show_demo', plan: 'web_landing' }), T0, none)!;
+  eq('sample with no bot plan: the Sales Bot video', d3.replies.map((r) => r.type === 'video' ? r.link.split('/').pop() : r.type), ['text', 'sales-bot-demo.mp4']); }
 d = brainDecision(fresh(), ans({ reply: 'Here they are again', action: 'show_web' }), T0, { web: true, bots: false })!;
 eq('the same cards are never sent twice', d.replies.map((r) => r.type), ['text']);
 d = brainDecision(fresh(), ans({ reply: 'Here are both', action: 'show_both' }), T0, none)!;
