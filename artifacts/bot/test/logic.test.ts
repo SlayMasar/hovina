@@ -176,7 +176,8 @@ eq('AI Bot costs $400 to start', c.pay_amount, 400);
 c = apply(c, { intake_step: null, mode: 'human', human_until: T0 + 130_000 + 48 * HOUR, handover_at: T0 + 130_000 });   // (what a finished payment or a "talk to a person" does)
 eq('after that the bot is quiet', decide(apply(c, teamReplied(T0 + 200_000)), text('hello?'), T0 + 300_000).replies.length, 0);
 eq('texting BOT again later starts the questions again', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 3 * 24 * HOUR).why, 'intake: business?');
-eq('…but tapping "Get a quote" always starts them again', decide(apply(c, { mode: 'bot', human_until: 0 }), { kind: 'button', text: '✍️ Get a quote', buttonId: 'start_bot' }, T0 + 3 * 24 * HOUR).why, 'intake: business?');
+eq('…but tapping "Get a quote" when we know their business shows the plans, not the first question again', decide(apply(c, { mode: 'bot', human_until: 0 }), { kind: 'button', text: '✍️ Get a quote', buttonId: 'start_bot' }, T0 + 3 * 24 * HOUR).why, 'prices');
+eq('…while a new person tapping it gets the questions', decide(fresh(), { kind: 'button', text: '✍️ Get a quote', buttonId: 'start_bot' }, T0).why, 'intake: business?');
 eq('…and texting BOT a week later starts them again', decide(apply(c, { mode: 'bot', human_until: 0 }), text('bot'), T0 + 8 * 24 * HOUR).why, 'intake: business?');
 // typing instead of picking
 let c2 = apply(fresh(), decide(fresh(), text('Bot'), T0).patch);
@@ -392,6 +393,17 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('a real question is not "lost"', decide(fresh(), text('how much is a bot'), T0).why === 'confused: options', false);
   eq('Watch a demo sends the video', decide(fresh(), { kind: 'button', text: 'Watch a demo', buttonId: 'see_demo' }, T0).replies[0].type, 'video');
   eq('See plans & prices shows the plans', decide(fresh(), { kind: 'button', text: 'See plans & prices', buttonId: 'see_prices' }, T0).patch.intake_step, 'plans');
+  { const old = fresh({ intake_step: null, welcomed_at: T0 - 30 * HOUR, lead: 1, intake_business: 'clothing shop', intake_plan: 'sales' });
+    const tap = (id: string, title: string, c0 = old) => decide(c0, { kind: 'button', text: title, buttonId: id }, T0);
+    eq('old "Other plans": the plans, not a hello', tap('plans_list', '📋 Other plans').why, 'prices');
+    eq('old "See an example": the video', tap('example_sales', '🎬 See an example').replies[0].type, 'video');
+    eq('old "Sell & take payments" from the list: the plans', tap('want_sell', 'Sell & take payments').why, 'intake: plans');
+    eq('old website need: the website plans', tap('need_shop', 'Sell or take bookings').why, 'web: plans');
+    eq('old "Enterprise": a person, no "tell us about your business"', tap('choose_enterprise', 'Pay with EcoCash').why, 'new lead');
+    eq('old "Landing Page $60" with the business known: no second "tell us about your business"', (tap('start_web_landing', 'Landing Page $60').replies[0] as { body: string }).body.includes('Tell us a little about your business'), false);
+    const team = { ...old, ...teamReplied(T0 - HOUR) } as Contact;
+    const t2 = tap('plans_list', '📋 Other plans', team);
+    eq('team on the chat: "Other plans" still answers, and the chat stays with the team', [t2.why, t2.patch.mode, t2.alert], ['prices', undefined, 'waiting']); }
   { const old = decide(fresh({ brain_notes: JSON.stringify({ business: 'shop', plan: 'sales' }), welcomed_at: T0 - 30 * HOUR }), { kind: 'button', text: 'See plans & prices', buttonId: 'start_bot' }, T0);
     eq('an old "See plans & prices" (start_bot id) shows the plans, not the questions', old.patch.intake_step, 'plans');
     const card = old.replies[1] as { cards?: { body: string }[] };

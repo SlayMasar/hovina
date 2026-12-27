@@ -876,10 +876,64 @@ function webPricesDecision(c: Contact, now: number, body: string): Decision {
   };
 }
 
+/** The plan the brain noted for this customer, if any. */
+function readPlanNote(c: Contact): string {
+  try { return String((JSON.parse(c.brain_notes || '{}') as { plan?: string }).plan ?? ''); } catch { return ''; }
+}
+
+/** Buttons that must work from any message, whatever step the chat is on now (content and choices, never a restart). */
+function strayButton(c: Contact, m: Incoming, now: number): Decision | null {
+  const id = m.buttonId ?? '';
+  if (!id || (m.kind !== 'button' && m.kind !== 'interactive')) return null;
+  const step = c.intake_step ?? '';
+  const inPlans = (step === 'plans' || step === 'web_plans') && now - (c.intake_at ?? 0) < INTAKE_HOURS * HOUR;
+  const keep = inHumanMode(c, now) ? {} : { intake_at: now };
+  if (!inPlans) {
+    if (id === 'plans_list') return pricesDecision(c, now, 'Here are our bot plans 👇');
+    if (id === 'plans_list_web') return webPricesDecision(c, now, 'Here are our website packages 👇');
+    const ex = id.startsWith('example_') ? planOf(id.slice(8)) : undefined;
+    if (ex && EXAMPLES[ex.id as PlanId]) {
+      return {
+        replies: [
+          { type: 'video', link: `${SITE}/bot-plans/${EXAMPLES[ex.id as PlanId]!.file}`, caption: EXAMPLES[ex.id as PlanId]!.caption },
+          { type: 'buttons', body: 'Want one like this for your business?', buttons: [...payOrTalk(ex), { id: 'plans_list', title: '📋 Other plans' }] },
+        ],
+        patch: { ...keep, intake_step: 'plans', intake_at: now }, alert: inHumanMode(c, now) ? 'waiting' : undefined, why: 'stray: example',
+      };
+    }
+    const one = id.startsWith('plan_') ? planOf(id.slice(5)) : undefined;
+    if (one) return { replies: [planCard(one)], patch: { intake_step: one.id.startsWith('web_') ? 'web_plans' : 'plans', intake_at: now }, why: `stray: ${one.id}` };
+    // "Choose" on a plan with no fixed price (Enterprise, Web Application): a person takes it from here.
+    const chosen = id.startsWith('choose_') ? planOf(id.slice(7)) : undefined;
+    if (chosen && setupFee(chosen) == null) {
+      if (inHumanMode(c, now)) return { replies: [], patch: { intake_chosen: chosen.id }, alert: 'waiting', why: 'stray: custom plan (team on it)' };
+      return handover(c, now, LEAD_HOURS, 'new lead', { type: 'text', body: `Great choice! 🙌 The *${chosen.name}* is priced on what you need, so someone from Hovina will reply right here shortly to go through it with you.` }, { lead: 1, intake_chosen: chosen.id, interest: chosen.id.startsWith('web_') ? 'website' : 'bot' });
+    }
+  }
+  // An answer from the "what should the bot do?" list after the chat moved on: counted, then the plans.
+  if (step !== 'wants' && step !== 'wants_text') {
+    const job = BOT_JOBS.find((j) => j.id === id);
+    if (job && job.id === 'want_other') return { replies: [{ type: 'text', body: 'Sure! Type what you would like the bot to do.' }], patch: { intake_step: 'wants_text', intake_at: now }, why: 'stray: want other' };
+    if (job) return showPlans(c, now, [...new Set([...wantsOf(c), job.title])]);
+    if (id === 'want_done') return showPlans(c, now, wantsOf(c));
+    if (id === 'want_more') return { replies: [jobsList(c, false)], patch: { intake_step: 'wants', intake_at: now }, why: 'stray: wants?' };
+  }
+  if (step !== 'web_needs') {
+    const need = WEB_NEEDS.find((n) => n.id === id);
+    if (need) return showWebPlans(c, now, need.title, need.plan);
+  }
+  // "Change number" after the payment step ended: start that payment again.
+  if (id === 'pay_change' && step !== 'pay_number') {
+    const p = planOf(c.pay_plan) ?? planOf(c.intake_chosen);
+    const fee = p ? setupFee(p) : null;
+    return p && fee != null ? startPay(c, now, p, fee) : pricesDecision(c, now, 'Here are our bot plans 👇');
+  }
+  return null;
+}
+
 function pricesDecision(c: Contact, now: number, body: string): Decision {
   // The plan we already suggested (the brain's notes, or the questions) goes first, marked as recommended.
-  let noted = '';
-  try { noted = String((JSON.parse(c.brain_notes || '{}') as { plan?: string }).plan ?? ''); } catch { /* not JSON */ }
+  const noted = readPlanNote(c);
   const rec = [c.intake_chosen, c.intake_plan, noted].find((id) => !!id && !String(id).startsWith('web_') && !!planOf(String(id))) ?? null;
   return {
     replies: [{ type: 'text', body }, plansCarousel(false, rec)],
@@ -915,8 +969,18 @@ const QUESTION = /\?|^(?:can|could|does|do|is|are|will|would|how|what|which|why|
 export function decide(c: Contact, m: Incoming, now: number): Decision {
   const t = norm(m.text || '');
   // 0. A universal code ("BOT", ...) always starts its flow, even mid-questions or while the team is on the chat.
+  // "Get a quote" from someone whose business we already know: the plans (with our suggestion first), not the first question again.
+  if (m.buttonId === 'start_bot' && (c.intake_business || readPlanNote(c)) && c.intake_step !== 'business') return pricesDecision(c, now, 'Here are our bot plans 👇');
   const code = (m.kind === 'text' || m.kind === 'button') ? codeFor(t, m.buttonId) : undefined;
   if (code) return code.start(c, now);
+  // A button on an older message (the chat has moved on, or it is days later): it still does what it says, never a fresh "hello".
+  const stray = strayButton(c, m, now);
+  if (stray) {
+    // While someone from the team is on the chat, the answer goes out but the chat stays theirs.
+    if (!teamHandling(c, now)) return stray;
+    const { mode: _m, human_until: _h, ...rest } = stray.patch as Partial<Contact>;
+    return { ...stray, patch: rest, alert: 'waiting' };
+  }
 
   const teamOnIt = teamHandling(c, now);
 
@@ -992,7 +1056,10 @@ export function decide(c: Contact, m: Incoming, now: number): Decision {
   if (st) {
     return handover(c, now, LEAD_HOURS, 'new lead', {
       type: 'text',
-      body: `Great choice! Tell us a little about your business and what you'd like ${st.ask} to do. Someone from the team will reply right here shortly 🙌`,
+      // (no "tell us about your business" for someone who already did)
+      body: c.intake_business
+        ? `Great choice! 🙌 Someone from the team will reply right here shortly to go through ${st.ask} with you.`
+        : `Great choice! Tell us a little about your business and what you'd like ${st.ask} to do. Someone from the team will reply right here shortly 🙌`,
     }, { lead: 1, interest: st.interest, source: c.source ?? `chat: ${st.ask.replace(/^an? /, '')}` });
   }
 
