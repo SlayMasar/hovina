@@ -33,6 +33,13 @@ eq('notes read safely from junk', readNotes('not json'), { business: '', need: '
 // Actions become replies
 let d = brainDecision(fresh(), ans({ reply: 'Our websites start at $60.', action: 'show_web' }), T0, none)!;
 eq('show_web: text + website cards, waits at web_plans, new lead', [d.replies.map((r) => r.type), d.patch.intake_step, d.alert], [['text', 'carousel'], 'web_plans', 'new lead']);
+{ const q = brainDecision(fresh(), ans({ reply: 'It shows your clothes and takes orders 👗 Would you like to see a video of how it works?', action: 'show_demo', plan: 'sales' }), T0, none)!;
+  eq('demo: no "would you like to see a video?" when the video comes with it', [(q.replies[0] as { body: string }).body, q.replies[1].type], ['It shows your clothes and takes orders 👗', 'video']);
+  const twice = brainDecision(fresh(), ans({ reply: "Sure, here's a video.", action: 'show_demo', plan: 'sales' }), T0, { ...none, demos: '🎬 A Sales Bot in action' })!;
+  eq('demo already sent: no second copy of the same video', twice.replies.map((r) => r.type), ['text']); }
+{ const sb = brainDecision(fresh(), ans({ reply: 'Nice 🛍️ For a shop, the *Sales Bot* ($200 setup + $30/month) is perfect. Here are the plans.', action: 'show_bots' }), T0, none)!;
+  const cards = sb.replies.find((r) => r.type === 'carousel') as { cards: { body: string }[] };
+  eq('the plan its words recommend goes first, even without "plan" set', cards.cards[0].body.startsWith('⭐ *Recommended for you*\n*Sales Bot*'), true); }
 { const dm = brainDecision(fresh({ intake_plan: 'sales' }), ans({ reply: "Sure, here's a video.", action: 'show_demo' }), T0, none)!;
   eq('sample asked: the demo video of the suggested plan', dm.replies.map((r) => r.type === 'video' ? r.link.split('/').pop() : r.type), ['text', 'sales-bot-demo.mp4']);
   const d2 = brainDecision(fresh(), ans({ reply: 'Here you go.', action: 'show_demo', plan: 'assistant' }), T0, none)!;
