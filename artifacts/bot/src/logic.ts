@@ -379,6 +379,8 @@ const BOT_TRIGGER = /^(bot|bots|whatsapp bot|i want a bot|a bot|chatbot)[.!]*$/;
  * (in the middle of other questions, waiting for the team, or already handled by the team). Add new flows here.
  */
 export const CODES: { name: string; match: RegExp; buttons?: string[]; start: (c: Contact, now: number) => Decision }[] = [
+  // Older messages had "See plans & prices" on the start_bot id, which restarted the questions: the button's words win, so it always shows the plans.
+  { name: 'PRICES_TAP', match: /^see plans (?:&|and) prices$/, start: (c, now) => pricesDecision(c, now, 'Here are our bot plans 👇') },
   { name: 'BOT', match: BOT_TRIGGER, buttons: ['start_bot'], start: (c, now) => startIntake(c, now, c.source ?? 'ad: Text BOT') },
   // "See plans" on the follow-up template sent to people who finished the questions before the plans existed.
   { name: 'PLANS', match: /(?!)/, buttons: ['see_plans'], start: (c, now) => showPlans(c, now, wantsOf(c)) },
@@ -860,7 +862,7 @@ function confusedDecision(c: Contact, now: number): Decision {
 function demoDecision(c: Contact, now: number, body: string): Decision {
   const ex = EXAMPLES.sales!;
   return {
-    replies: [{ type: 'video', link: `${SITE}/bot-plans/${ex.file}`, caption: ex.caption }, { type: 'buttons', body, buttons: [{ id: 'start_bot', title: 'See plans & prices' }, TALK] }],
+    replies: [{ type: 'video', link: `${SITE}/bot-plans/${ex.file}`, caption: ex.caption }, { type: 'buttons', body, buttons: [{ id: 'see_prices', title: 'See plans & prices' }, TALK] }],
     patch: { lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', welcomed_at: now },
     alert: inHumanMode(c, now) ? 'waiting' : undefined,
     why: 'demo',
@@ -875,8 +877,12 @@ function webPricesDecision(c: Contact, now: number, body: string): Decision {
 }
 
 function pricesDecision(c: Contact, now: number, body: string): Decision {
+  // The plan we already suggested (the brain's notes, or the questions) goes first, marked as recommended.
+  let noted = '';
+  try { noted = String((JSON.parse(c.brain_notes || '{}') as { plan?: string }).plan ?? ''); } catch { /* not JSON */ }
+  const rec = [c.intake_chosen, c.intake_plan, noted].find((id) => !!id && !String(id).startsWith('web_') && !!planOf(String(id))) ?? null;
   return {
-    replies: [{ type: 'text', body }, plansCarousel(false)],
+    replies: [{ type: 'text', body }, plansCarousel(false, rec)],
     patch: { intake_step: 'plans', intake_at: now, lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', ...(inHumanMode(c, now) ? { mode: 'bot', human_until: 0 } : {}) },
     why: 'prices',
   };
@@ -1128,7 +1134,7 @@ export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallbac
     // They asked to see it: send the demo video of a shop bot, then offer the plans.
     const ex = EXAMPLES.sales!;
     return {
-      replies: [{ type: 'video', link: `${SITE}/bot-plans/${ex.file}`, caption: ex.caption }, { type: 'buttons', body: ai.reply, buttons: [{ id: 'start_bot', title: 'See plans & prices' }, TALK] }],
+      replies: [{ type: 'video', link: `${SITE}/bot-plans/${ex.file}`, caption: ex.caption }, { type: 'buttons', body: ai.reply, buttons: [{ id: 'see_prices', title: 'See plans & prices' }, TALK] }],
       patch: { lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', welcomed_at: now },
       alert: inHumanMode(c, now) ? 'waiting' : undefined,
       why: 'ai: demo',
@@ -1147,7 +1153,7 @@ export function aiDecision(c: Contact, ai: AiAnswer | null, now: number, fallbac
   if (ai.intent === 'bot') {
     // Answer the question, then offer the plans (nobody is pushed into the questions or handed over just for asking).
     return {
-      replies: [{ type: 'buttons', body: ai.reply, buttons: [{ id: 'start_bot', title: 'See plans & prices' }, TALK] }],
+      replies: [{ type: 'buttons', body: ai.reply, buttons: [{ id: 'see_prices', title: 'See plans & prices' }, TALK] }],
       patch: { lead: 1, interest: c.interest ?? 'bot', source: c.source ?? 'chat: bot', welcomed_at: now },
       alert: waiting ? 'waiting' : undefined,
       why: 'ai: bot',

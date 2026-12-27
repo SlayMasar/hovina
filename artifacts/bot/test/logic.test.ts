@@ -287,7 +287,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const a2 = aiDecision(pn, { intent: 'bot', reply: 'The bot gets its own new SIM and number.' }, T0 + 2000, q);
   eq('a question while asked for the EcoCash number: answered, no push for the number', [q.askAi, a2.replies[0].type === 'text' && !a2.replies[0].body.includes('EcoCash number'), a2.patch.mode, a2.patch.intake_step], [true, true, undefined, undefined]);
   const bi = aiDecision(fresh(), { intent: 'bot', reply: 'Sales Bot is $200 setup + $30/month.' }, T0, decide(fresh(), text('hmm'), T0));
-  eq('a bot question outside the flow: answer + See plans & prices / Talk to a consultant, no hand-over', [bi.replies[0].type === 'buttons' && bi.replies[0].buttons.map((b) => b.id), bi.patch.mode, bi.patch.lead], [['start_bot', 'human'], undefined, 1]);
+  eq('a bot question outside the flow: answer + See plans & prices / Talk to a consultant, no hand-over', [bi.replies[0].type === 'buttons' && bi.replies[0].buttons.map((b) => b.id), bi.patch.mode, bi.patch.lead], [['see_prices', 'human'], undefined, 1]);
   eq('an info answer is just the answer', [aiDecision(fresh(), { intent: 'info', reply: 'We work Monday to Saturday, 8am to 6pm.' }, T0, decide(fresh(), text('hmm'), T0)).why, parseAi('{"intent":"info","reply":"ok"}')?.intent], ['ai: info', 'info']);
 }
 {
@@ -299,7 +299,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   const afterCards = apply(fresh(), pr.patch);
   eq('…and tapping Pay with EcoCash on those cards starts the payment', decide(afterCards, { kind: 'button', text: 'Pay with EcoCash', buttonId: 'choose_sales' }, T0 + 1000).why, 'plan chosen: asking for the EcoCash number');
   const dm = aiDecision(fresh(), { intent: 'demo', reply: 'Here is a short demo of a shop bot.' }, T0, f);
-  eq('demo: the demo video, then See plans & prices / Talk to a consultant', [dm.replies[0].type === 'video' && dm.replies[0].link, dm.replies[1].type === 'buttons' && dm.replies[1].buttons.map((b) => b.id), dm.patch.mode], ['https://hovina.co.zw/bot-plans/sales-bot-demo.mp4', ['start_bot', 'human'], undefined]);
+  eq('demo: the demo video, then See plans & prices / Talk to a consultant', [dm.replies[0].type === 'video' && dm.replies[0].link, dm.replies[1].type === 'buttons' && dm.replies[1].buttons.map((b) => b.id), dm.patch.mode], ['https://hovina.co.zw/bot-plans/sales-bot-demo.mp4', ['see_prices', 'human'], undefined]);
 }
 {
   const st = decide(fresh(), text('bot'), T0);
@@ -392,6 +392,10 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('a real question is not "lost"', decide(fresh(), text('how much is a bot'), T0).why === 'confused: options', false);
   eq('Watch a demo sends the video', decide(fresh(), { kind: 'button', text: 'Watch a demo', buttonId: 'see_demo' }, T0).replies[0].type, 'video');
   eq('See plans & prices shows the plans', decide(fresh(), { kind: 'button', text: 'See plans & prices', buttonId: 'see_prices' }, T0).patch.intake_step, 'plans');
+  { const old = decide(fresh({ brain_notes: JSON.stringify({ business: 'shop', plan: 'sales' }), welcomed_at: T0 - 30 * HOUR }), { kind: 'button', text: 'See plans & prices', buttonId: 'start_bot' }, T0);
+    eq('an old "See plans & prices" (start_bot id) shows the plans, not the questions', old.patch.intake_step, 'plans');
+    const card = old.replies[1] as { cards?: { body: string }[] };
+    eq('…with the plan we suggested first', card.cards?.[0]?.body.startsWith('⭐ *Recommended for you*\n*Sales Bot*'), true); }
   // BOT after chatting in the last few hours: no fresh hello
   eq('BOT on a new chat: the full welcome', decide(fresh(), text('Bot'), T0).replies[0].type === 'text' && /hoping you'd drop by/.test((decide(fresh(), text('Bot'), T0).replies[0] as { body: string }).body), true);
   const chatted = decide(apply(fresh(), { welcomed_at: T0 - 60_000 }), text('Bot'), T0).replies[0] as { body: string };
