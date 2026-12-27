@@ -392,6 +392,7 @@ eq('EcoCash numbers', [ecoNumber('0771234567'), ecoNumber('+263 78 123 4567'), e
   eq('Shona: handisi kunzwisisa', decide(fresh(), text('handisi kunzwisisa'), T0).why, 'confused: options');
   eq('a real question is not "lost"', decide(fresh(), text('how much is a bot'), T0).why === 'confused: options', false);
   eq('Watch a demo sends the video', decide(fresh(), { kind: 'button', text: 'Watch a demo', buttonId: 'see_demo' }, T0).replies[0].type, 'video');
+  eq('profile names that are not first names are not used', ['ndine mari', 'Reedz logistics🚛', 'מֹשֶׁה', 'Miri Beauty Box', 'Makanaka🥰', 'Tanya Moyo'].map((name) => first({ name })), ['', '', '', '', ' Makanaka', ' Tanya']);
   eq('See plans & prices shows the plans', decide(fresh(), { kind: 'button', text: 'See plans & prices', buttonId: 'see_prices' }, T0).patch.intake_step, 'plans');
   { const old = fresh({ intake_step: null, welcomed_at: T0 - 30 * HOUR, lead: 1, intake_business: 'clothing shop', intake_plan: 'sales' });
     const tap = (id: string, title: string, c0 = old) => decide(c0, { kind: 'button', text: title, buttonId: id }, T0);

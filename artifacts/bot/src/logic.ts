@@ -134,11 +134,14 @@ export function inHumanMode(c: Contact, now: number): boolean {
 /** " Tanya" for "Tanya Moyo"; nothing for an initial ("C M Maseko") or a company name in capitals ("KAYDERN HOLDINGS"). */
 export const first = (c: Pick<Contact, 'name'>) => {
   const w = (c.name ?? '').trim().split(/\s+/)[0] ?? '';
+  if (/\b(logistics|enterprises?|investments?|holdings|motors|auto|autos|electronics|hardware|boutique|salon|studio|store|shop|traders?|trading|company|services|solutions|group|pvt|ltd|official|beauty|fashions?|designs?|media|photography)\b/i.test(c.name ?? '')) return '';   // a business name
   if (w.replace(/[^\p{L}]/gu, '').length < 2) return '';
   if (/[@\d_./:#]/.test(w) || w.length > 20) return '';   // an email, a handle, a number or a link is not a first name
   if (w.length > 3 && w === w.toUpperCase() && /\p{Lu}/u.test(w)) return '';
   if (/^(the|mr|mrs|ms|dr)\.?$/i.test(w)) return '';
-  return ' ' + w;
+  if (!/^[\p{Script=Latin}'’-]+$/u.test(w.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, ''))) return '';   // another script, or letters mixed with symbols
+  if (/^(ndine|ndiri|ini|zita|business|shop|store|logistics|official|mambo|mister|sir|madam|baba|mai|amai|sekuru|gogo)$/i.test(w)) return '';   // words that are not a first name
+  return ' ' + w.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, '');
 };
 const NOTE_EVERY = 12 * HOUR;
 
