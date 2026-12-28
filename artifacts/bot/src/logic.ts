@@ -90,7 +90,7 @@ const LEAD_PHRASE = /^hi hovina,? i'?d like (a |an )?(.+)$/;
 /** An advert of ours that sells a bot (its headline or text says bot, assistant or autopilot). A future advert for something else just doesn't say those words. */
 const BOT_AD = /\b(bots?|chatbots?|assistants?|autopilot)\b/;
 /** A bare hello, or "send"/"info": nothing yet to answer. */
-const GREETING = /^(hi+|hie|hey+|hello+|hallo|hullo|mhoro|makadii|makadini|hesi|howzit|yo|boe|bho+|maresero|maresewo|mangwanani|masikati|manheru|wadii|sawubona|salibonani|good (morning|afternoon|evening)|send|info|information|start|help|test|ok(ay)?)(\s+(there|hovina|team|guys|sir|madam|bro|please|pliz))?[.!?\s]*$/;
+const GREETING = /^(hi+|hie|hey+|hello+|hallo|hullo|mhoro|makadii|makadini|hesi|howzit|yo|boe|bho+|maresero|maresewo|mareswera|maswera|mamuka|muri sei|tiripo|ndiripo|unjani|mangwanani|masikati|manheru|wadii|sawubona|salibonani|good (morning|afternoon|evening)|send|info|information|start|help|test|ok(ay)?)(\s+(there|hovina|team|guys|sir|madam|bro|please|pliz))?[.!?\s]*$/;
 
 const PRICES =
   '🌐 *Websites, once-off, no monthly hosting fees*\n\n' +
