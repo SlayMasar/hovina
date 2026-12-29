@@ -29,6 +29,7 @@ const base = (req: Request) => new URL(req.url).origin;
 /** /connect: the page, and the place Facebook sends people back to with ?code=…&state=mode.ref.nonce */
 const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`hovina-connect:${s}`)))].map((x) => x.toString(16).padStart(2, '0')).join('');
 async function connectUnlocked(req: Request, env: Env): Promise<boolean> {
+  if (env.CONNECT_OPEN === '1') return true;   // the password is switched off for a while (wrangler var)
   if (!env.CONNECT_PASS) return false;
   const have = /(?:^|;\s*)hv_cp=([a-f0-9]{64})/.exec(req.headers.get('Cookie') ?? '')?.[1];
   return !!have && have === (await sha(env.CONNECT_PASS));
