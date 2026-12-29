@@ -140,6 +140,7 @@ const NAV: { group: string; items: { href: string; label: string; icon: keyof ty
     { href: '/Ctrl/payments', label: 'Payments', icon: 'money', perm: 'clients' },
     { href: '/Ctrl/links', label: 'Ad links & leads', icon: 'links', perm: 'ad_links' },
     { href: '/Ctrl/connect', label: 'Connected numbers', icon: 'links', perm: 'clients' },
+    { href: '/Ctrl/catalog', label: 'Catalogues', icon: 'subs', perm: 'clients' },
   ] },
   { group: 'Admin', items: [
     { href: '/Ctrl/team', label: 'Team', icon: 'team', perm: 'team' },

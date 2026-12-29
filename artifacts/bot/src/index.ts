@@ -9,6 +9,7 @@ import { BOT_JOBS, stalePay, EXAMPLES, planOf, setupFee, startPay, INTAKE_NUDGE,
 import { askAi, type HistRow } from './ai.ts';
 import { askBrain, brainDecision, brainTurn, chatTail, suggestReply } from './brain.ts';
 import { catalogCsv } from './catalog.ts';
+import { catalogBody, catSources, cents, gapi, productBody, type Product } from './catalogs.ts';
 import { HELP, SOON, addMonth, harareDate, parseTeamCommand, planMonthly, planName, reminderDue, reminderText, subsList, type Sub } from './subs.ts';
 
 /** The approved WhatsApp template that reminds a client about their monthly fee (has a "Pay now" quick reply). */
@@ -806,6 +807,52 @@ async function ctrl(req: Request, env: Env, url: URL, p: string): Promise<Respon
     const no = need('clients'); if (no) return no;
     const rows = await env.DB.prepare('SELECT * FROM wa_connections ORDER BY created_at DESC').all<Connection>();
     return html(page({ user, title: 'Connected WhatsApp numbers', active: '/Ctrl/connect', intro: 'Clients who linked their own WhatsApp to Hovina through the connect page.', body: connectionsBody(rows.results, `${base(req)}/connect`) }));
+  }
+  if (p === '/Ctrl/catalog' || p.startsWith('/Ctrl/catalog/')) {
+    const no = need('clients'); if (no) return no;
+    const f = req.method === 'POST' ? await req.formData() : null;
+    const get = (k: string) => String((f ? f.get(k) : url.searchParams.get(k)) ?? '').trim();
+    const sources = await catSources(env);
+    const src = sources.find((s) => s.key === get('src')) ?? sources[0];
+    const here = (cat: string, ok?: string, err?: string) => back(`/Ctrl/catalog?src=${encodeURIComponent(src?.key ?? '')}${cat ? `&cat=${encodeURIComponent(cat)}` : ''}`, ok, err);
+    if (f && src) {
+      const cat = get('cat').replace(/\D/g, '');
+      if (p === '/Ctrl/catalog/create') {
+        const name = get('name').slice(0, 100);
+        if (!name) return here(cat, undefined, 'Give the catalogue a name.');
+        const c = await gapi(src.token, `${src.business}/owned_product_catalogs`, 'POST', { name });
+        if (!c.ok) return here(cat, undefined, `Meta said: ${c.error}`);
+        // A WhatsApp account can show one catalogue: link the new one only when none is linked yet.
+        const linked = src.waba ? await gapi(src.token, `${src.waba}/product_catalogs?fields=id,name`) : { ok: false, data: {} };
+        const has = (linked.data?.data ?? [])[0] as { name?: string } | undefined;
+        if (has) return here(c.data.id, `Catalogue “${name}” created. Their WhatsApp already shows “${has.name}” (one per number), so this one is not linked to WhatsApp.`);
+        const l = src.waba ? await gapi(src.token, `${src.waba}/product_catalogs`, 'POST', { catalog_id: c.data.id }) : { ok: true };
+        return here(c.data.id, l.ok ? `Catalogue “${name}” created and linked to WhatsApp.` : `Catalogue created. Linking it to WhatsApp failed: ${(l as { error?: string }).error}`);
+      }
+      if (p === '/Ctrl/catalog/add') {
+        const price = cents(get('price')), name = get('name'), image_url = get('image_url');
+        if (!cat || !name || price == null || !/^https:\/\//.test(image_url)) return here(cat, undefined, 'Enter a name, a price like 15.00 and a photo link starting with https://');
+        const r = await gapi(src.token, `${cat}/products`, 'POST', productBody({ name, price, image_url, description: get('description'), link: get('link') }));
+        return r.ok ? here(cat, `${name} added.`) : here(cat, undefined, `Meta said: ${r.error}`);
+      }
+      if (p === '/Ctrl/catalog/delete') {
+        const id = get('id').replace(/\D/g, '');
+        const r = id ? await gapi(src.token, id, 'DELETE') : { ok: false, error: 'No product' };
+        return r.ok ? here(cat, 'Removed.') : here(cat, undefined, `Meta said: ${(r as { error?: string }).error}`);
+      }
+    }
+    let error: string | undefined;
+    const cl = src ? await gapi(src.token, `${src.business}/owned_product_catalogs?fields=id,name,product_count&limit=50`) : { ok: true, data: { data: [] } };
+    if (!cl.ok) error = cl.error;
+    const onWa = src?.waba ? ((await gapi(src.token, `${src.waba}/product_catalogs?fields=id`)).data?.data ?? []).map((x: { id: string }) => x.id) : [];
+    const catalogs = ((cl.data?.data ?? []) as { id: string; name: string; product_count?: number }[]).map((c) => ({ ...c, name: onWa.includes(c.id) ? `🟢 ${c.name} (on WhatsApp)` : c.name }));
+    const cat = get('cat').replace(/\D/g, '') || catalogs[0]?.id || '';
+    let products: Product[] = [];
+    if (src && cat) {
+      const pr = await gapi(src.token, `${cat}/products?fields=id,name,price,image_url,retailer_id,availability&limit=100`);
+      if (pr.ok) products = pr.data?.data ?? []; else error = pr.error;
+    }
+    return html(page({ user, title: 'Catalogues', active: '/Ctrl/catalog', intro: 'The WhatsApp product catalogues of Hovina and of clients who connected their number. Products added here show in their WhatsApp shop.', body: catalogBody({ sources, src, catalogs, cat, products, error }) }));
   }
   if (p === '/Ctrl/links') {
     const no = need('ad_links'); if (no) return no;
