@@ -42,5 +42,9 @@ export interface Env {
   META_APP_ID?: string;        // the Hovina Meta app, for the /connect page (Embedded Signup)
   META_ES_CONFIG_ID?: string;  // Facebook Login for Business configuration id (WhatsApp Embedded Signup)
   CONNECT_PASS?: string;       // secret: password for the /connect page (locked when unset)
-  CONNECT_KEY?: string;        // secret: AES key (base64, 32 bytes) for clients' tokens
+  CONNECT_KEY?: string;
+  TIKTOK_APP_ID?: string;      // TikTok API for Business app id (var)
+  TIKTOK_APP_SECRET?: string;  // secret: TikTok app secret
+  TIKTOK_ADS_AUTH_URL?: string;     // var: the advertiser authorization link from the TikTok app page
+  TIKTOK_ACCOUNT_AUTH_URL?: string; // var: the TikTok account holder authorization link from the app page        // secret: AES key (base64, 32 bytes) for clients' tokens
 }
